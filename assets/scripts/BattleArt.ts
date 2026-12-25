@@ -9,12 +9,10 @@ import {
   counterRadius,
   handCenter,
   fullCharge,
-  maxHp,
   health,
   openable,
   pitch,
   shovel,
-  types,
   walkFrames,
 } from "./Battle";
 type C = CanvasRenderingContext2D;
@@ -273,7 +271,7 @@ export class BattleArt {
       const t = Math.min(1, u.age * 3);
       ellipse(c, p.x, p.y + foot, shadow * t, 2 * t, "#241f2540");
     }
-    for (const u of b.units) this.soldier(c, u, wide);
+    for (const u of b.units) this.soldier(c, u, wide, b.types[u.kind]);
     // The squad leaves the producing tile together and fans out before landing.
     for (const flight of b.flights) {
       const start = project(flight.origin, wide);
@@ -344,7 +342,7 @@ export class BattleArt {
       this.pose(c, kind, 0, 0, wide ? 42 : 14, y, wide ? 1.1 : 0.88);
       text(
         c,
-        b.counts[0][kind] + "/" + types[kind].cap,
+        b.counts[0][kind] + "/" + b.types[kind].cap,
         wide ? 42 : 15,
         y + (wide ? 16 : 13),
         wide ? 12 : 10,
@@ -488,13 +486,13 @@ export class BattleArt {
       s,
     );
   }
-  private soldier(c: C, u: Unit, wide: boolean) {
+  private soldier(c: C, u: Unit, wide: boolean, spec: Battle["types"][number]) {
     const pos = project(u, wide);
     const aim = u.aim ? project(u.aim, wide) : pos;
     const dx = aim.x - pos.x,
       dy = aim.y - pos.y;
     const d = Math.hypot(dx, dy) || 1;
-    const frame = u.attack - types[u.kind].windup;
+    const frame = u.attack - spec.windup;
     const impact = u.aim ? Math.max(0, 1 - Math.abs(frame) / 6) : 0;
     const recoil = Math.max(0, (u.hurt - 1.05) / 0.2);
     const lunge = impact * (u.kind === 1 ? 5 : u.kind === 2 ? 7 : -2.5);
@@ -510,7 +508,7 @@ export class BattleArt {
     c.rotate((dx / d) * impact * 0.17);
     c.scale(1 + recoil * 0.12, 1 - recoil * 0.15);
     c.globalAlpha = 1 - recoil * 0.48;
-    const cel = u.attack >= 0 ? 1 + walkFrames + u.attack : 1 + u.walk;
+    const cel = u.attack >= 0 ? 1 + walkFrames + Math.floor(u.attack) : 1 + u.walk;
     this.pose(c, u.kind, u.team, cel, 0, 0, fieldGlyphs[u.kind].scale);
     c.restore();
     if (u.kind === 2 && u.aim && frame >= -2 && frame <= 3) {
@@ -527,7 +525,7 @@ export class BattleArt {
     if (u.hurt > 0) {
       c.globalAlpha = Math.min(1, u.hurt * 4);
       box(c, -9, -19, 18, 2.6, ink);
-      box(c, -8.5, -18.5, 17 * Math.min(1, u.hp / maxHp(u)), 1.6, u.team ? "#f8584e" : "#71cb77");
+      box(c, -8.5, -18.5, 17 * Math.min(1, u.hp / spec.hp[u.level - 1]), 1.6, u.team ? "#f8584e" : "#71cb77");
     }
     c.restore();
   }

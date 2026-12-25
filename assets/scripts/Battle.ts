@@ -5,17 +5,63 @@ export const step = 1 / 30,
   walkFrames = 12,
   maxRecruitCost = 30,
   pitch = 46;
-export const types = [
-  { name: "弓", hp: 39, speed: 18, range: 142, gap: 1.42, damage: 10, siege: 0.06, windup: 9, cap: 30 },
-  { name: "盾", hp: 102, speed: 22, range: 24, gap: 1.1, damage: 9, siege: 0.09, windup: 5, cap: 20 },
-  { name: "刀", hp: 60, speed: 30, range: 24, gap: 0.84, damage: 18, siege: 0.11, windup: 8, cap: 24 },
+export const fullCharge = 300;
+const troopKinds = [
+  { name: "弓", gap: 1.42, siege: 0.06, windup: 9, cap: 30 },
+  { name: "盾", gap: 1.1, siege: 0.09, windup: 5, cap: 20 },
+  { name: "刀", gap: 0.84, siege: 0.11, windup: 8, cap: 24 },
 ];
-// Rows attack columns; both use the types order: 弓, 盾, 刀.
-const troopDamageMultiplier = [
-  [1, 0.7, 1],
-  [1, 1, 0.8],
-  [0.85, 1, 1],
-] as const;
+
+function record(value: unknown, path: string) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(path + " 应为对象");
+  return value as Record<string, unknown>;
+}
+
+export function parseBattleConfig(data: unknown) {
+  const config = record(data, "battle-config.json");
+  return troopKinds.map((kind) => {
+    const name = kind.name + "兵";
+    const row = record(config[name], name);
+    function positive(value: unknown, field: string): number {
+      if (typeof value !== "number" || !Number.isFinite(value) || value <= 0)
+        throw new Error(name + "." + field + " 应为正数");
+      return value;
+    }
+    function levels(field: string, limit?: number) {
+      const values = row[field];
+      if (!Array.isArray(values) || (values.length !== 5 && values.length !== 6))
+        throw new Error(name + "." + field + " 需要 5 或 6 个等级");
+      const levels = values.length === 5 ? values.concat(values[4]) : values;
+      return levels.map((value, i) => {
+        const key = field + " 第" + (i + 1) + "级";
+        const n = positive(value, key);
+        if (limit && (!Number.isInteger(n) || n > limit))
+          throw new Error(name + "." + key + " 应为 1 到 " + limit + " 的整数");
+        return n;
+      });
+    }
+    const reduction = record(row.对目标减伤百分比, name + ".对目标减伤百分比");
+    const multiplier = troopKinds.map((target) => {
+      const key = target.name + "兵";
+      const percent = reduction[key];
+      if (typeof percent !== "number" || !Number.isFinite(percent) || percent < 0 || percent > 100)
+        throw new Error(name + " 对 " + key + " 减伤应为 0 到 100");
+      return (100 - percent) / 100;
+    });
+    return {
+      ...kind,
+      range: positive(row.攻击距离, "攻击距离"),
+      attackSpeed: row.攻击速度 === undefined ? 1 : positive(row.攻击速度, "攻击速度"),
+      speed: positive(row.移动速度, "移动速度"),
+      gain: levels("每次巡营产兵进度", fullCharge),
+      batch: levels("每批产兵数量", kind.cap),
+      damage: levels("攻击力"),
+      hp: levels("血量"),
+      multiplier,
+    };
+  });
+}
+export type BattleConfig = ReturnType<typeof parseBattleConfig>;
 export const shovel = 3;
 export type Team = 0 | 1;
 export type Phase = "fight" | "win" | "loss" | "draw";
@@ -64,14 +110,6 @@ const canMerge = (a: Cell, b: Cell) =>
 const initialCamp = [2, 4, 9, 10, 11];
 const board = () =>
   Array.from({ length: 28 }, (_, i): Cell => (initialCamp.indexOf(i) >= 0 ? null : undefined));
-// Integer thirds keep the third visit exact. Columns are levels 1..6.
-// Low levels fitted to visible steps and unit counters. Higher levels extrapolated.
-export const fullCharge = 300;
-const training = [
-  { gain: [100, 105, 114, 123, 132, 141], batch: [2, 3, 4, 5, 5, 5] }, // 弓
-  { gain: [111, 120, 132, 144, 156, 168], batch: [1, 2, 3, 4, 5, 5] }, // 盾
-  { gain: [135, 150, 165, 180, 195, 210], batch: [2, 3, 4, 5, 5, 5] }, // 刀
-];
 // The first rear bow takes F552..565 to land, the front shield F666..676.
 type Flight = { origin: Point; target: Point; age: number; ticks: number; squad: Unit[] };
 export const counterRadius = 140;
@@ -89,7 +127,6 @@ export function openable(cells: Cell[], i: number) {
 }
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 
-export const maxHp = (u: { kind: number; level: number }) => types[u.kind].hp * (1 + 0.15 * (u.level - 1));
 function army(enemy = false) {
   const hand: Slot[] = [card(enemy ? 2 : 0), card(0), card(enemy ? 2 : 1), card(1), card(shovel)];
   return { hand, spent: 0, cost: 8 };
@@ -210,6 +247,8 @@ class Commander {
   }
 }
 export class Battle {
+  constructor(readonly types: BattleConfig) {}
+
   time = 0;
   phase: Phase = "fight";
   hp = [health, health];
@@ -395,12 +434,12 @@ export class Battle {
   private visit(team: Team, slot: number) {
     const c = this.boards[team][slot];
     if (!c) return;
-    const spec = training[c.kind];
+    const spec = this.types[c.kind];
     if (c.charge < fullCharge) c.charge += spec.gain[c.level - 1];
     if (c.charge < fullCharge) return;
     // A capped camp holds one ready batch until the next visit. Reserve
     // space for any batches already committed but not yet on the field.
-    let room = types[c.kind].cap - this.counts[team][c.kind];
+    let room = spec.cap - this.counts[team][c.kind];
     for (const { squad } of this.flights)
       if (squad[0].team === team && squad[0].kind === c.kind) room -= squad.length;
     if (room <= 0) return;
@@ -435,19 +474,24 @@ export class Battle {
       : side
         ? 216 + side * (c.kind === 2 ? 142 : 105)
         : 216 + (col - 3) * 30;
+    // Larger configured waves spread into additional ranks inside the field.
+    const width = Math.max(3, Math.ceil(Math.sqrt(amount)));
+    const margin = 14 + (width - 1) * 9.5;
+    const originX = Math.max(margin, Math.min(432 - margin, x));
     for (let j = 0; j < amount; j++) {
       const id = ++this.id;
-      const file = j < 3 ? j - (Math.min(3, amount) - 1) / 2 : j - 3 - (amount - 4) / 2;
-      const lead = j >= 3 ? 0 : (amount > 3 ? 17 : 0) + (1 - Math.abs(file)) * 6 + (id % 3) * 2;
+      const rank = Math.floor(j / width);
+      const file = (j % width) - (Math.min(width, amount - rank * width) - 1) / 2;
+      const lead = rank ? (1 - rank) * 14 : (amount > 3 ? 17 : 0) + (1 - Math.abs(file)) * 6 + (id % 3) * 2;
       squad.push({
         team,
-        x: x + file * 19,
-        y: y + dir * lead,
+        x: originX + file * 19,
+        y: Math.max(94, Math.min(744, y + dir * lead)),
         id,
         lane: lane + file * 21,
         kind: c.kind,
         level: c.level,
-        hp: maxHp(c),
+        hp: spec.hp[c.level - 1],
         age: 0,
         walk: id % walkFrames,
         hurt: 0,
@@ -517,12 +561,12 @@ export class Battle {
     this.fx(to, "hit", 0.48, damage, other(from.team));
   }
   private release(u: Unit, to: Unit | Point) {
-    const spec = types[u.kind],
+    const spec = this.types[u.kind],
       range = distance(u, to);
-    let damage = spec.damage * (1 + 0.23 * (u.level - 1));
+    let damage = spec.damage[u.level - 1];
     if ("hp" in to) {
       if (to.hp <= 0) return;
-      damage *= troopDamageMultiplier[u.kind][to.kind];
+      damage *= spec.multiplier[to.kind];
     } else damage = Math.max(1, damage * spec.siege);
     if (u.kind === 0) {
       this.shots.push({
@@ -563,13 +607,16 @@ export class Battle {
     return u.turn * Math.min(1.8, (80 - range) / 23);
   }
   private act(u: Unit) {
-    const spec = types[u.kind];
+    const spec = this.types[u.kind];
     u.age += step;
     u.wait -= step;
     u.turnTime -= step;
     u.hurt = Math.max(0, u.hurt - step);
     if (u.attack >= 0) {
-      if (++u.attack === spec.windup && u.aim) this.release(u, u.aim);
+      // A fractional or fast swing can cross the impact frame without landing on it.
+      const previous = u.attack;
+      u.attack += spec.attackSpeed;
+      if (previous < spec.windup && u.attack >= spec.windup && u.aim) this.release(u, u.aim);
       if (u.attack >= [24, 17, 20][u.kind]) {
         u.attack = -1;
         this.disengage(u);
@@ -590,7 +637,7 @@ export class Battle {
       const dx = u.x - v.x,
         dy = u.y - v.y,
         dd = dx * dx + dy * dy;
-      if (dd > 165 * 165) continue;
+      if (dd > 165 * 165 && dd > spec.range * spec.range) continue;
       const dist = Math.sqrt(dd);
       const ally = u.team === v.team;
       // Soft personal space. A passing ally can slide by along the march axis;
@@ -661,7 +708,7 @@ export class Battle {
       if (best <= spec.range) {
         if (!u.kind && u.drawDelay) {
           u.drawDelay = false;
-          u.wait = Math.max(u.wait, ((u.id * 5) % 13) * step);
+          u.wait = Math.max(u.wait, (((u.id * 5) % 13) * step) / spec.attackSpeed);
         }
         if (u.wait <= 0) {
           if ("hp" in target) target.attackers++;
@@ -669,7 +716,7 @@ export class Battle {
           u.attack = 0;
           // Slow wall attacks by one tick to keep the seeded siege within 180-240s.
           const siegeRecovery = "hp" in target ? 0 : step;
-          u.wait = spec.gap + ((u.id % 5) - 2) * step + siegeRecovery;
+          u.wait = (spec.gap + ((u.id % 5) - 2) * step + siegeRecovery) / spec.attackSpeed;
         }
       } else {
         u.drawDelay = true;

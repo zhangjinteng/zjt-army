@@ -1,4 +1,4 @@
-import { Battle, Point, shovel, pitch, duration, step, maxRecruitCost } from "./Battle";
+import { Battle, BattleConfig, parseBattleConfig, Point, shovel, pitch, duration, step, maxRecruitCost } from "./Battle";
 import { BattleArt, Selection, layout, campAt, slotAt } from "./BattleArt";
 
 function el(id: string) {
@@ -17,19 +17,47 @@ function sourceAt(p: Point, wide: boolean) {
   const dest = tileAt(p, wide);
   return dest < 0 ? -1 : dest + 5;
 }
+async function loadConfig() {
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 10000);
+  try {
+    const response = await fetch("battle-config.json", { cache: "no-store", signal: controller.signal });
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    return parseBattleConfig(await response.json());
+  } catch (error) {
+    const reason = error instanceof SyntaxError ? "JSON 格式错误" : (error as Error).message;
+    throw new Error("battle-config.json 加载失败：" + reason);
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 export function launchBattle(canvas: HTMLCanvasElement, upload: () => void) {
   (window as any).battleActive = true;
-  const art = new BattleArt(),
-    c = canvas.getContext("2d")!;
+  const art = new BattleArt();
+  let page: ReturnType<typeof startBattle>;
+  Promise.all([loadConfig(), art.load()])
+    .then(([types]) => {
+      page = startBattle(canvas, upload, art, types);
+      el("loading").hidden = true;
+    })
+    .catch((e) => {
+      console.error(e);
+      el("loading").textContent = e.message?.startsWith("battle-config.json") ? e.message : "战场载入失败，请重试";
+    });
+  return { tick: (dt: number) => page?.tick(dt) };
+}
+
+function startBattle(canvas: HTMLCanvasElement, upload: () => void, art: BattleArt, types: BattleConfig) {
+  const c = canvas.getContext("2d")!;
   const modal = document.querySelector("dialog")!,
     timer = document.querySelector("time")!,
     notice = document.querySelector("output")!;
   const surface = el("GameDiv");
-  let b = new Battle(),
+  let b = new Battle(types),
     speed = 1,
     clock = 0,
     accumulator = 0,
-    ready = false,
     last = -1,
     wide = false,
     z = 1;
@@ -58,16 +86,6 @@ export function launchBattle(canvas: HTMLCanvasElement, upload: () => void) {
   }
   resize();
   addEventListener("resize", resize);
-  art
-    .load()
-    .then(() => {
-      ready = true;
-      el("loading").hidden = true;
-    })
-    .catch((e) => {
-      console.error(e);
-      el("loading").textContent = "战场载入失败，请重试";
-    });
   let hide = 0;
   function toast(message: string) {
     clearTimeout(hide);
@@ -104,7 +122,7 @@ export function launchBattle(canvas: HTMLCanvasElement, upload: () => void) {
     modal.showModal();
   }
   el("reset").onclick = () => {
-    b = new Battle();
+    b = new Battle(types);
     clear();
     toast("");
     last = -1;
@@ -164,7 +182,7 @@ export function launchBattle(canvas: HTMLCanvasElement, upload: () => void) {
     sel.hover = -1;
   }
   surface.onpointerdown = (e) => {
-    if (!ready || !b.active || !e.isPrimary || e.button !== 0 || modal.open) return;
+    if (!b.active || !e.isPrimary || e.button !== 0 || modal.open) return;
     const p = point(e),
       key = sourceAt(p, wide);
     if (sel && sel.key !== key && (key >= 5 || b.canMergeHand(sel.key, key))) {
@@ -235,7 +253,7 @@ export function launchBattle(canvas: HTMLCanvasElement, upload: () => void) {
 
   return {
     tick(dt: number) {
-      if (!ready || modal.open) return;
+      if (modal.open) return;
       const d = Math.min(0.2, dt);
       clock += d * speed;
       accumulator += d * speed;
