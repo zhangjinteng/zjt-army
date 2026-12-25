@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <title>字兵演武 · 单机对战</title>
+    <link rel="icon" href="seal.svg" />
+    <link rel="stylesheet" href="battle.css" />
+  </head>
+  <body>
+    <div id="GameDiv" cc_exact_fit_screen="true">
+      <div id="Cocos3dGameContainer">
+        <canvas id="GameCanvas" tabindex="-1" aria-label="字兵演武战场"></canvas>
+      </div>
+    </div>
+    <main id="cards">
+      <time>15:00</time>
+      <button id="pause" title="暂停和设置"><span>⚙</span>设置</button>
+      <button id="speed" title="切换倍速">1×</button>
+      <button id="help" title="玩法说明" aria-label="玩法说明">?</button>
+      <button id="recruit" aria-label="招兵" title="消耗包子，补满空位"></button>
+      <output hidden></output>
+    </main>
+    <dialog>
+      <h2></h2>
+      <div id="detail"></div>
+      <section><button id="reset">重新开始</button><button id="resume">继续</button></section>
+    </dialog>
+    <div id="loading">点兵中…</div>
+    <script src="src/polyfills.bundle.js"></script>
+    <script src="src/system.bundle.js"></script>
+    <script src="src/import-map.json" type="systemjs-importmap"></script>
+    <script>
+      const fallback = () => {
+        if (window.battleActive) return;
+        const script = document.createElement("script");
+        script.src = "battle-lite.js";
+        document.body.append(script);
+      };
+      if (!document.createElement("canvas").getContext("webgl")) fallback();
+      else System.import("./index.js").catch(fallback);
+    </script>
+  </body>
+</html>

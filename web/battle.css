@@ -1,0 +1,201 @@
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+canvas:focus {
+  outline: none;
+}
+body {
+  margin: 0;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  background: #e7ded4;
+  color: #2b2021;
+  font:
+    700 18px system-ui,
+    sans-serif;
+}
+#GameDiv,
+#Cocos3dGameContainer,
+canvas {
+  position: absolute !important;
+  inset: 0;
+  width: 100% !important;
+  height: 100% !important;
+  display: block;
+  margin: 0 !important;
+  padding: 0 !important;
+  transform: none !important;
+}
+main.wide {
+  width: 900px;
+  height: 570px;
+}
+.wide #recruit {
+  left: 572px;
+  top: 485px;
+}
+.wide time {
+  top: 13px;
+  left: 419px;
+}
+.wide #pause {
+  top: 12px;
+  left: 14px;
+}
+.wide #speed,
+.wide #help {
+  top: 16px;
+}
+.wide output {
+  top: 240px;
+}
+dialog {
+  max-height: 95vh;
+  overflow: auto;
+  touch-action: pan-y;
+}
+main {
+  position: fixed;
+  width: 432px;
+  height: 960px;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%) scale(var(--scale));
+  pointer-events: none;
+}
+button {
+  font: inherit;
+  cursor: pointer;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  pointer-events: auto;
+}
+main button,
+time {
+  position: absolute;
+  display: grid;
+  place-items: center;
+}
+main button:hover {
+  filter: brightness(1.15);
+}
+time,
+#pause {
+  color: white;
+  paint-order: stroke fill;
+  -webkit-text-stroke: 3px #211719;
+  text-shadow: 0 2px 1px #301d16;
+}
+time {
+  top: 38px;
+  left: 0;
+  width: 62px;
+  color: #ffda4c;
+  font:
+    bold 18px Arial,
+    sans-serif;
+}
+#pause {
+  top: 68px;
+  left: 6px;
+  width: 46px;
+  font-size: 14px;
+}
+#pause span {
+  font: 36px/35px Arial;
+  color: #fcf6ee;
+}
+#speed,
+#help {
+  top: 31px;
+  right: 15px;
+  width: 40px;
+  height: 36px;
+  border-radius: 50%;
+  background: #fffbf1b5;
+  border: 2px solid #65504a;
+  font: bold 20px Georgia;
+}
+#speed {
+  right: 61px;
+  width: 47px;
+  border-radius: 16px;
+}
+#recruit {
+  top: 828px;
+  left: 143px;
+  width: 146px;
+  height: 58px;
+  border-radius: 5px;
+}
+#recruit:hover {
+  background: #ffffff22;
+}
+#recruit:active {
+  background: #65270930;
+}
+output {
+  position: absolute;
+  top: 425px;
+  width: 100%;
+  padding: 10px;
+  text-align: center;
+  font-size: 22px;
+  color: white;
+  background: linear-gradient(90deg, transparent, #20202be0 30%, #20202be0 70%, transparent);
+}
+dialog {
+  background: #faf0e1 url(art/paper.png);
+  width: min(355px, 91%);
+  padding: 28px;
+  border: 2px solid #553836;
+  border-radius: 7px;
+  color: #2d2220;
+  text-align: center;
+  box-shadow: 0 12px 32px #29150758;
+}
+dialog::backdrop {
+  background: #211d154d;
+}
+h2 {
+  margin: 0 0 12px;
+  color: #922432;
+  font-size: 26px;
+}
+#detail {
+  font: 16px/1.9 system-ui;
+  white-space: pre-line;
+  text-wrap: pretty;
+}
+section {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 20px;
+}
+section button {
+  padding: 8px 14px;
+  border: 2px solid #503533;
+  background: #f6e5cb;
+  border-radius: 5px;
+  font-size: 17px;
+}
+#resume {
+  background: #f9bf51;
+}
+[hidden] {
+  display: none !important;
+}
+#loading {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #e7ded4;
+  font-size: 28px;
+  z-index: 4;
+}

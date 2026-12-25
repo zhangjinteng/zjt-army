@@ -1,0 +1,27 @@
+{
+  "platform": "web-desktop",
+  "name": "ink",
+  "buildPath": "project://build",
+  "outputName": "ink",
+  "startScene": "14b52c18-65d7-459c-be15-cd63cb67680f",
+  "scenes": [
+    {
+      "url": "db://assets/Studio.scene",
+      "uuid": "14b52c18-65d7-459c-be15-cd63cb67680f"
+    }
+  ],
+  "debug": false,
+  "md5Cache": false,
+  "splashScreen": {
+    "totalTime": 0
+  },
+  "packages": {
+    "web-desktop": {
+      "resolution": {
+        "designWidth": 1120,
+        "designHeight": 504
+      },
+      "useWebGPU": false
+    }
+  }
+}
