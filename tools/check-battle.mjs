@@ -2,12 +2,15 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { build } from "esbuild";
 const { outputFiles } = await build({
-  entryPoints: ["assets/scripts/Battle.ts"],
+  stdin: {
+    contents: "export * from './assets/scripts/Battle';export * from './assets/scripts/FormationView';",
+    resolveDir: process.cwd(),
+  },
   bundle: true,
   write: false,
   format: "esm",
 });
-const { Battle, parseBattleConfig, step, center } = await import(
+const { Battle, parseBattleConfig, step, center, FormationView, returnTime } = await import(
   "data:text/javascript;base64," + Buffer.from(outputFiles[0].contents).toString("base64")
 );
 const liveTypes = parseBattleConfig(JSON.parse(readFileSync("web/battle-config.json", "utf8")));
@@ -59,6 +62,134 @@ pair.phase = "loss";
 assert.equal(pair.mergeHand(2, 3), false);
 assert.ok(pair.hand.every(Boolean));
 
+// The player's drag rules include exchanges without changing the AI's
+// empty-slot search. Hand keys are 0..4, board key 7 is the first home tile.
+{
+  const game = field(), control = field();
+  const bow = game.hand[0], shield = game.hand[2];
+  assert.equal(game.dropAction(0, 7), "deploy");
+  assert.ok(game.moveCard(0, 7));
+  assert.ok(control.place(0, 2));
+  for (let i = 0; i < 242; i++) {
+    game.tick();
+    control.tick();
+  }
+  assert.equal(bow.charge, 100);
+  assert.equal(game.dropAction(7, 0), "store");
+  assert.ok(game.moveCard(7, 0));
+  assert.equal(game.boards[0][2], null);
+  assert.equal(game.hand[0], bow);
+  assert.equal(game.recruit(), "手牌已满");
+  for (let i = 0; i < 300; i++) {
+    game.tick();
+    control.tick();
+    assert.equal(bow.charge, 100);
+    assert.equal(bow.wave, 0);
+    assert.equal(game.units.length + game.flights.length, 0);
+    assert.deepEqual(game.flags, control.flags);
+    assert.equal(game.time, control.time);
+    assert.equal(game.buns, control.buns);
+    assert.equal(game.cost, control.cost);
+  }
+  assert.equal(control.boards[0][2].wave, 1);
+  assert.ok(game.moveCard(0, 7));
+  assert.equal(game.boards[0][2], bow);
+  assert.equal(game.boards[0][2].charge, 100);
+  const money = () => [game.time, game.buns, game.cost, game.armies[0].spent];
+  const before = money();
+  assert.equal(game.dropAction(7, 2), "swap");
+  assert.ok(game.moveCard(7, 2));
+  assert.equal(game.boards[0][2], shield);
+  assert.equal(game.hand[2], bow);
+  assert.equal(game.dropAction(2, 7), "swap");
+  assert.ok(game.moveCard(2, 7));
+  assert.equal(game.hand[2], shield);
+  assert.equal(game.boards[0][2], bow);
+  assert.deepEqual(money(), before);
+  assert.equal(game.recruit(), "");
+  assert.equal(game.buns, before[1] - 8);
+  assert.equal(game.cost, 12);
+  const blade = game.hand[0];
+  const paid = money();
+  assert.ok(game.hand.every(Boolean));
+  assert.ok(game.moveCard(7, 0));
+  assert.equal(game.boards[0][2], blade);
+  assert.equal(game.hand[0], bow);
+  assert.ok(game.moveCard(0, 7));
+  assert.deepEqual(money(), paid);
+  assert.equal(bow.charge, 100);
+  for (let i = 0; i < 300 && !game.flights.length; i++) game.tick();
+  assert.equal(bow.wave, 1);
+  assert.equal(bow.charge, 0);
+  assert.equal(game.flights[0].squad.length, 2);
+  assert.ok(game.moveCard(7, 1)); // merge back into a hand card while the squad is airborne
+  assert.equal(game.hand[1].level, 2);
+  assert.equal(game.boards[0][2], null);
+  for (let i = 0; i < 14; i++) game.tick();
+  assert.equal(game.counts[0][0], 2);
+  assert.ok(game.units.every(u => u.level === 1));
+}
+for (const [from, to] of [[7, 1], [1, 7], [0, 1]]) {
+  const game = field();
+  game.hand[0].charge = 200;
+  game.hand[1].charge = 100;
+  assert.ok(game.moveCard(0, 7));
+  if (from === 0) assert.ok(game.moveCard(7, 0));
+  assert.equal(game.dropAction(from, to), "merge");
+  assert.ok(game.moveCard(from, to));
+  assert.equal(game.source(from), null);
+  assert.equal(game.source(to).level, 2);
+  assert.equal(game.source(to).charge, 200);
+  assert.equal(game.buns, 1);
+}
+{
+  const game = field();
+  assert.ok(game.moveCard(0, 7));
+  for (const [from, to] of [[7, 4], [4, 7], [7, 8], [7, 7], [7, -1], [7, 33], [7, 1.5], [0, 7], [-1, 0]]) {
+    const before = JSON.stringify(game);
+    assert.equal(game.dropAction(from, to), null);
+    assert.equal(game.moveCard(from, to), false);
+    assert.equal(JSON.stringify(game), before);
+  }
+  assert.equal(game.dropAction(4, 8), "dig");
+  assert.ok(game.moveCard(4, 8));
+  assert.ok(game.moveCard(7, 8));
+  assert.ok(game.moveCard(8, 4));
+  assert.equal(game.boards[0][3], null);
+  assert.equal(game.hand[4].kind, 0);
+  game.phase = "loss";
+  assert.equal(game.moveCard(4, 7), false);
+}
+
+// All four merge directions respect the same cap, including custom hand sizes.
+for (const handSize of [3, 5, 6]) {
+  const variant = structuredClone(config);
+  variant.战斗规则 = { 手牌数量: handSize, 最高等级: 5 };
+  const rules = parseBattleConfig(variant);
+  const first = handSize + 2, second = handSize + 9;
+  for (const [from, to] of [[0, 1], [0, second], [first, 1], [first, second]]) {
+    for (const level of [4, 5]) {
+      const game = new Battle(rules);
+      game.hand[0].level = game.hand[1].level = level;
+      game.hand[0].charge = 195;
+      if (from === first) assert.ok(game.moveCard(0, first));
+      if (to === second) assert.ok(game.moveCard(1, second));
+      if (level === 4) {
+        assert.equal(game.dropAction(from, to), "merge");
+        assert.ok(game.moveCard(from, to));
+        assert.equal(game.source(from), null);
+        assert.equal(game.source(to).level, 5);
+        assert.equal(game.source(to).charge, 195);
+      } else {
+        assert.notEqual(game.dropAction(from, to), "merge");
+        game.moveCard(from, to);
+        assert.equal(game.source(from).level, 5);
+        assert.equal(game.source(to).level, 5);
+      }
+    }
+  }
+}
+
 // Reproduce a narrow lane and a single durable defender without AI or new waves.
 function field() {
   const game = new Battle(types);
@@ -93,6 +224,18 @@ function soldier(game, team, kind, x, y) {
   game.counts[team][kind]++;
   return u;
 }
+// Display spacing must not move the real units, even in a pile-up or after a reset.
+{
+  const game = field(), view = new FormationView();
+  const first = soldier(game, 0, 0, 216, 420);
+  const second = soldier(game, 1, 2, 216, 420);
+  const before = structuredClone(game.units);
+  for (let i = 0; i < 10; i++) view.update(game.units, step);
+  assert.deepEqual(game.units, before);
+  assert.ok(Math.abs(view.point(first).x - view.point(second).x) > 18);
+  view.reset();
+  assert.equal(view.point(first), first);
+}
 // Measure real hit intervals, including the bow's arrow flight and skipped animation frames.
 for (const [kind, spec] of types.troops.entries()) {
   const settings = structuredClone(config);
@@ -113,7 +256,11 @@ for (const [kind, spec] of types.troops.entries()) {
     for (let t = 0; t < 350 && hits.length < 4; t++) {
       const hp = target.hp;
       game.tick();
+      const contact = game.effects.find(e => e.style === "hit" && !e.time && e.target === target);
+      assert.equal(!!contact, target.hp < hp);
       if (target.hp === hp) continue;
+      assert.equal(contact.kind, kind);
+      assert.ok(Number.isFinite(contact.angle));
       assert.equal(hp - target.hp, spec.damage[0]);
       hits.push(t);
     }
@@ -294,7 +441,10 @@ for (let frame = 105; frame <= 1140; frame++) {
   const before = replay.boards[0].map((c) => c?.charge);
   if (frame > 105) replay.tick();
   replay.boards[0].forEach((c, i) => {
-    if (c && c.charge !== before[i]) visits.push([frame, i, c.charge]);
+    if (c && c.charge !== before[i]) {
+      assert.ok(replay.effects.some(e => e.style === "charge" && e.camp === c && e.time === step));
+      visits.push([frame, i, c.charge]);
+    }
   });
   const batch = replay.flights.find((f) => !f.age);
   if (batch) launches.push([frame, batch.squad[0].kind, batch.squad.length]);
@@ -303,6 +453,7 @@ for (let frame = 105; frame <= 1140; frame++) {
   if (moves[frame]) assert.ok(replay.place(...moves[frame]));
   if (frame === 449) assert.equal(replay.recruit(), "");
 }
+assert.equal(returnTime, (visits[0][0] - 105) * step);
 assert.deepEqual(visits.slice(0, 11), [
   [347, 2, 105], [455, 2, 210], [471, 9, 120], [536, 3, 100],
   [552, 2, 15], [568, 9, 240], [633, 3, 200], [650, 2, 120],

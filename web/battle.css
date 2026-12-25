@@ -44,6 +44,7 @@ main.wide {
   top: 12px;
   left: 14px;
 }
+.wide #sound,
 .wide #speed,
 .wide #help {
   top: 16px;
@@ -109,6 +110,7 @@ time {
   font: 36px/35px Arial;
   color: #fcf6ee;
 }
+#sound,
 #speed,
 #help {
   top: 31px;
@@ -124,6 +126,26 @@ time {
   right: 61px;
   width: 47px;
   border-radius: 16px;
+}
+#sound {
+  right: 114px;
+  width: 36px;
+}
+#sound[data-muted="true"] .waves,
+#sound[data-muted="false"] .mute {
+  display: none;
+}
+/* Leave the enemy health bar unobstructed on the landscape HUD. */
+.wide #sound {
+  right: 96px;
+}
+.wide #speed {
+  right: 49px;
+  width: 42px;
+}
+.wide #help {
+  right: 8px;
+  width: 36px;
 }
 #recruit {
   top: 828px;
@@ -157,6 +179,13 @@ dialog {
   color: #2d2220;
   text-align: center;
   box-shadow: 0 12px 32px #29150758;
+}
+dialog a {
+  display: inline-block;
+  margin-top: 16px;
+  color: #883522;
+  font-size: 14px;
+  text-underline-offset: 3px;
 }
 dialog::backdrop {
   background: #211d154d;
@@ -198,4 +227,202 @@ section button {
   background: #e7ded4;
   font-size: 28px;
   z-index: 4;
+}
+
+/* End-of-battle scroll. Pause and help keep the compact dialog. */
+dialog[data-result] {
+  --accent: #a82d1b;
+  width: min(380px, 94vw);
+  padding: 27px clamp(14px, 5vw, 28px) 20px;
+  border: 1px solid #533d29;
+  border-block: 6px double #60422b;
+  border-radius: 3px;
+  background:
+    linear-gradient(#fff9e633, #fff8e294 72px, #fcf4e5aa 150px, #fff8ed52) top / 100% 100%,
+    url(art/valley.jpg) center -8px / 100% 134px no-repeat,
+    url(art/paper.png) #f4ead4;
+  box-shadow: inset 0 0 0 6px #a374311a, inset 0 0 0 7px #a374315c, 0 14px 48px #21150755;
+  font-variant-numeric: tabular-nums;
+}
+dialog[data-result="loss"] {
+  --accent: #433d38;
+}
+dialog[data-result="draw"] {
+  --accent: #38584f;
+}
+dialog[data-result]::backdrop {
+  background: #211d1980;
+}
+dialog[data-result] #detail {
+  display: none;
+}
+dialog[data-result] h2 {
+  color: var(--accent);
+  font: 400 clamp(36px, 11vw, 48px)/1.1 Brush, serif;
+  margin: 0;
+  text-shadow: 0 1px #fff7e5, 0 0 9px #fff7e5;
+}
+dialog[data-result] h2::after {
+  content: "战报";
+  display: inline-block;
+  vertical-align: middle;
+  margin: -6px 0 0 8px;
+  writing-mode: vertical-rl;
+  font-size: 15px;
+  padding: 3px 1px;
+  background: #ab3422;
+  color: #fff3d6;
+  border: 1px solid;
+  outline: 1px solid #ab3422;
+  text-shadow: none;
+  transform: rotate(6deg);
+}
+#report {
+  font-size: 13px;
+  color: #554639;
+}
+#outcome {
+  margin: 6px 0 16px;
+  text-shadow: 0 0 4px #fff9e5;
+}
+.defenses, .totals {
+  display: flex;
+  padding: 11px 0;
+}
+.defenses {
+  gap: 20px;
+  border-top: 1px solid #5f401e40;
+}
+.defenses div, .totals div {
+  flex: 1;
+}
+.defenses div + div {
+  color: #a83220;
+}
+.defenses b {
+  float: right;
+}
+.defenses b::after {
+  content: "";
+  display: block;
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 4px;
+  width: 100%;
+  background: currentColor;
+  transform-origin: left;
+  transform: scaleX(var(--hp));
+}
+.defenses div {
+  text-align: left;
+  color: #263832;
+  position: relative;
+  padding-bottom: 8px;
+  background: linear-gradient(#6b4f312e 0 0) bottom / 100% 4px no-repeat;
+}
+.totals {
+  margin-bottom: 10px;
+  background: #98632112;
+}
+.totals div + div {
+  border-left: 1px solid #a3743144;
+}
+.totals b {
+  display: block;
+  font: bold 23px/1.2 Georgia, serif;
+  color: #271e19;
+}
+#report table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+#report tr {
+  border-bottom: 1px solid #805f3b30;
+}
+#report thead th {
+  padding: 5px 0;
+  font-weight: 500;
+}
+#report tbody th {
+  font: 23px/1.35 Brush, serif;
+}
+#report td {
+  font-size: 15px;
+  color: #30251e;
+}
+dialog[data-result] #reset {
+  padding-inline: 30px;
+  background: #983426;
+  color: #fff5d9;
+  border: 1px solid #6f251c;
+  box-shadow: inset 0 0 0 2px #983426, inset 0 0 0 3px #f7cc8f90;
+}
+dialog[data-result] #reset:focus-visible {
+  outline: 2px solid #895b21;
+  outline-offset: 2px;
+}
+dialog[data-result] a {
+  color: #745f47;
+  font-size: 13px;
+  margin-top: 12px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  dialog[open][data-result] {
+    animation: unroll 350ms ease-out;
+  }
+  dialog[open][data-result] h2::after {
+    animation: stamp 240ms 230ms backwards;
+  }
+}
+@keyframes unroll {
+  from { opacity: 0; clip-path: inset(45% 0); }
+  to { opacity: 1; clip-path: inset(0); }
+}
+@keyframes stamp {
+  from { opacity: 0; transform: rotate(-10deg) scale(2); }
+}
+@media (max-height: 530px) {
+  dialog[data-result] {
+    padding-block: 14px;
+    background-position: top, center -14px, center;
+  }
+  .defenses, .totals {
+    padding-block: 7px;
+  }
+  dialog[data-result] section {
+    margin-top: 12px;
+  }
+}
+@media (max-height: 530px) and (min-width: 550px) {
+  dialog[data-result] {
+    width: min(610px, 94vw);
+    padding: 14px 22px;
+    background-position: top, left -40px, center;
+    background-size: 100% 100%, 114% auto, auto;
+  }
+  dialog[data-result] h2 {
+    font-size: 34px;
+  }
+  #report {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0 22px;
+    align-items: center;
+  }
+  #outcome {
+    grid-column: 1 / -1;
+    margin-bottom: 4px;
+  }
+  .totals {
+    margin-bottom: 0;
+  }
+  #report tbody th {
+    font-size: 20px;
+  }
+  dialog[data-result] section {
+    display: inline-flex;
+    margin: 12px 18px 0 0;
+  }
 }

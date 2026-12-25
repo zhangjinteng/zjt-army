@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <title>字兵演武 · 单机对战</title>
     <link rel="icon" href="seal.svg" />
+    <link rel="stylesheet" href="font/brush.css" />
     <link rel="stylesheet" href="battle.css" />
   </head>
   <body>
@@ -16,15 +17,41 @@
     <main id="cards">
       <time>15:00</time>
       <button id="pause" title="暂停和设置"><span>⚙</span>设置</button>
+      <button id="sound" title="关闭音效" aria-label="关闭音效" aria-pressed="false" data-muted="false">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 9h4l5-4v14l-5-4H3z" fill="currentColor" />
+          <path class="waves" d="M16 9q3 3 0 6m3-9q6 6 0 12" />
+          <path class="mute" d="m16 9 6 6m0-6-6 6" />
+        </svg>
+      </button>
       <button id="speed" title="切换倍速">1×</button>
       <button id="help" title="玩法说明" aria-label="玩法说明">?</button>
       <button id="recruit" aria-label="招兵" title="消耗包子，补满空位"></button>
       <output hidden></output>
     </main>
-    <dialog>
-      <h2></h2>
+    <dialog aria-labelledby="battle-title">
+      <h2 id="battle-title"></h2>
       <div id="detail"></div>
+      <div id="report" hidden>
+        <div id="outcome"></div>
+        <div class="tally">
+          <div class="defenses">
+            <div>我方城防 <b></b></div>
+            <div>敌方城防 <b></b></div>
+          </div>
+          <div class="totals">
+            <div>我方出兵<b id="deployed"></b></div>
+            <div>歼敌<b id="kills"></b></div>
+            <div>攻城伤害<b id="siege"></b></div>
+          </div>
+        </div>
+        <table aria-label="我方各兵种战况">
+          <thead><tr><th>我方</th><th>出兵</th><th>阵亡</th><th>存活</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
       <section><button id="reset">重新开始</button><button id="resume">继续</button></section>
+      <a href="index.html?hd" target="_blank" rel="noopener">高清动作预览与原片对照 ↗</a>
     </dialog>
     <div id="loading">点兵中…</div>
     <script src="src/polyfills.bundle.js"></script>

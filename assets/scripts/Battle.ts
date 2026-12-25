@@ -33,12 +33,16 @@ export type Unit = Point & {
   attackers: number;
 };
 export type FX = Point & {
-  style: "dust" | "hit" | "level" | "death" | "deploy" | "draw" | "rally";
+  style: "charge" | "dust" | "hit" | "level" | "death" | "deploy" | "draw" | "rally";
   time: number;
   life: number;
   damage: number;
   side?: Team;
   handSlot?: number;
+  camp?: Card;
+  kind?: number;
+  target?: Unit;
+  angle?: number;
 };
 export type Shot = Point & { team: Team; to: Unit | Point; time: number; life: number; damage: number };
 export const center = (team: Team, i: number) => ({
@@ -52,6 +56,10 @@ export const handCenter = (i: number, count: number) => ({
 const card = (kind: number, level = 1): Card => ({ kind, level, wave: 0, charge: 0 });
 const canMerge = (a: Cell, b: Cell, maxLevel: number) =>
   !!a && !!b && a.kind !== shovel && a.kind === b.kind && a.level === b.level && a.level < maxLevel;
+function combine(source: Card, dest: Card) {
+  dest.level++;
+  dest.charge = Math.max(dest.charge, source.charge);
+}
 // Grow a connected camp from the two cells used for the flag's first stride.
 function board(rules: BattleConfig["rules"]) {
   const cells = Array<Cell>(rules.cells).fill(undefined);
@@ -93,6 +101,8 @@ function chance(percent: number) {
 // The opening occupies source frames 105..255 inclusive at 30 Hz.
 // This track observes the board. It never gates a battle tick or consumes RNG.
 const introTicks = 151;
+const homeTravel = [91, 69];
+export const returnTime = (introTicks + homeTravel[0]) * step;
 const home = 2;
 const directions = [7, 1, -7, -1]; // forward, right, rear, left in camp space
 // Exposure of the 19 HD cels during the first five strides, starting at F256.
@@ -169,7 +179,7 @@ class Commander {
       return;
     }
     this.frame = runCel(t);
-    const travel = this.team ? 69 : 91;
+    const travel = homeTravel[this.team];
     if (t <= travel) {
       this.mode = "return";
       this.facing = -1;
@@ -305,13 +315,52 @@ export class Battle {
   }
   mergeHand(from: number, to: number) {
     if (!this.canMergeHand(from, to)) return false;
+    combine(this.hand[from]!, this.hand[to]!);
     this.hand[from] = null;
-    this.hand[to]!.level++;
     this.handEffect(to, "level");
     return true;
   }
   source(key: number, team: Team = 0) {
     return key < this.hand.length ? this.armies[team].hand[key] : this.boards[team][key - this.hand.length];
+  }
+  // Only player drags may exchange a reserve card with a camp.
+  // Keep legal() restricted to the AI's deployment and merge rules.
+  dropAction(from: number, to: number) {
+    const handSize = this.hand.length;
+    if (!this.active || !Number.isInteger(from) || !Number.isInteger(to) || from === to || to < 0)
+      return null;
+    const card = this.source(from);
+    if (!card) return null;
+    if (from < handSize && to < handSize) return this.canMergeHand(from, to) ? "merge" : null;
+    const target = this.source(to);
+    if (card.kind === shovel) return this.legal(from, to - handSize) ? "dig" : null;
+    if (target === undefined || target?.kind === shovel) return null;
+    if (!target) return to < handSize ? "store" : "deploy";
+    return canMerge(card, target, this.config.rules.maxLevel) ? "merge" : "swap";
+  }
+  moveCard(from: number, to: number) {
+    const handSize = this.hand.length;
+    const action = this.dropAction(from, to);
+    if (!action) return false;
+    if (from < handSize && to < handSize) return this.mergeHand(from, to);
+    if (to >= handSize && (from >= handSize || action !== "swap")) return this.place(from, to - handSize);
+
+    // Returning a camp leaves open land, preserving the patrol route.
+    // Move the original objects so charge and wave order survive storage.
+    const hand = to < handSize ? to : from;
+    const slot = (to < handSize ? from : to) - handSize;
+    const camp = this.boards[0][slot]!;
+    if (action === "merge") {
+      combine(camp, this.hand[hand]!);
+      this.boards[0][slot] = null;
+      this.handEffect(hand, "level");
+    } else {
+      this.boards[0][slot] = this.hand[hand];
+      this.hand[hand] = camp;
+      this.handEffect(hand, "draw");
+      if (action === "swap") this.fx(center(0, slot), "deploy", 0.45);
+    }
+    return true;
   }
   legal(key: number, i: number, team: Team = 0) {
     const c = this.source(key, team),
@@ -335,8 +384,7 @@ export class Battle {
       cells[i] = null;
       style = "dust";
     } else if (dest && merge) {
-      dest.level++;
-      dest.charge = Math.max(dest.charge, c.charge);
+      combine(c, dest);
       style = "level";
     } else {
       cells[i] = c;
@@ -412,7 +460,10 @@ export class Battle {
     if (!c) return;
     const spec = this.types[c.kind];
     const { fullCharge } = this.config.rules;
-    if (c.charge < fullCharge) c.charge += spec.gain[c.level - 1];
+    if (c.charge < fullCharge) {
+      c.charge += spec.gain[c.level - 1];
+      this.effects.push({ ...center(team, slot), style: "charge", camp: c, side: team, time: 0, life: 0.42, damage: 0 });
+    }
     if (c.charge < fullCharge) return;
     // A capped camp holds one ready batch until the next visit. Reserve
     // space for any batches already committed but not yet on the field.
@@ -514,7 +565,7 @@ export class Battle {
     if (u.aim && "hp" in u.aim) u.aim.attackers--;
     u.aim = null;
   }
-  private hit(from: Point & { team: Team }, to: Unit | Point, damage: number) {
+  private hit(from: Point & { team: Team; kind?: number }, to: Unit | Point, damage: number) {
     if ("hp" in to) {
       if (to.hp <= 0) return;
       to.hp -= damage;
@@ -536,7 +587,12 @@ export class Battle {
         this.rallyX[side] = to.x;
       }
     }
-    this.fx(to, "hit", 0.48, damage, other(from.team));
+    // A shot carries no kind. Its contact happens here at impact, not at bow release.
+    this.effects.push({
+      x: to.x, y: to.y, style: "hit", life: 0.48, damage, side: other(from.team), time: 0,
+      kind: from.kind ?? 0, target: "hp" in to ? to : undefined,
+      angle: Math.atan2(to.y - from.y, to.x - from.x),
+    });
   }
   private release(u: Unit, to: Unit | Point) {
     const spec = this.types[u.kind],

@@ -6,7 +6,7 @@
     "build": "bash tools/creator.sh",
     "postbuild": "node tools/web.mjs",
     "build:lite": "node tools/web.mjs --lite",
-    "test": "node tools/check-battle.mjs"
+    "test": "node tools/check-battle.mjs && node tools/check.mjs"
   },
   "keywords": [],
   "author": "",

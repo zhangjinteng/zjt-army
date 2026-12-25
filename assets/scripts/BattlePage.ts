@@ -1,10 +1,12 @@
+import { BattleReport } from "./BattleReport";
+import { BattleSound } from "./BattleSound";
 import { Battle, BattleConfig, parseBattleConfig, Point, shovel, pitch, step, handPitch } from "./Battle";
 import { BattleArt, Selection, layout, campAt, slotAt } from "./BattleArt";
 
 function el(id: string) {
   return document.getElementById(id)!;
 }
-const format = (t: number) => [Math.floor(t / 60), t % 60].map((n) => String(n).padStart(2, "0")).join(":");
+const format = (t: number) => [Math.floor(t / 60), t % 60].map((n) => (n < 10 ? "0" + n : String(n))).join(":");
 function inside(p: Point, q: Point, half: number) {
   return Math.abs(p.x - q.x) <= half && Math.abs(p.y - q.y) <= half;
 }
@@ -56,6 +58,9 @@ function startBattle(canvas: HTMLCanvasElement, upload: () => void, art: BattleA
     timer = document.querySelector("time")!,
     notice = document.querySelector("output")!;
   const surface = el("GameDiv");
+  const sound = new BattleSound(el("sound"));
+  let report = new BattleReport();
+  let ending = 0;
   let b = new Battle(types),
     speed = 1,
     clock = 0,
@@ -64,13 +69,12 @@ function startBattle(canvas: HTMLCanvasElement, upload: () => void, art: BattleA
     wide = false,
     z = 1;
   let sel: Selection | undefined,
-    down: Point | undefined,
-    pointer = -1,
-    repeatTap = false;
+    rebound: { key: number; from: Point; start: number } | undefined,
+    down: { key: number; start: Point; pointer: number; touch: boolean } | undefined;
   function clear() {
-    repeatTap = false;
+    rebound = undefined;
+    surface.style.cursor = "default";
     sel = down = undefined;
-    pointer = -1;
   }
   function resize() {
     clear();
@@ -95,8 +99,8 @@ function startBattle(canvas: HTMLCanvasElement, upload: () => void, art: BattleA
     notice.textContent = message;
     hide = window.setTimeout(() => (notice.hidden = true), 1050);
   }
-  function show(help = false) {
-    if (modal.open) return;
+  function show(help = false, result = false) {
+    if (modal.open || (!b.active && !result)) return;
     clear();
     notice.hidden = true;
     modal.querySelector("h2")!.textContent = help
@@ -109,7 +113,7 @@ function startBattle(canvas: HTMLCanvasElement, upload: () => void, art: BattleA
             ? "城池失守"
             : "平分秋色";
     el("detail").textContent = help
-      ? `拖动底部兵牌到我方加号格，也可以依次点选。扛旗小人每次走到兵营，绿色进度涨一格，蓄满出兵。\n手牌和营地内都能合并同字同级兵牌，最高 ${rules.maxLevel} 级。铲子开垦相邻土地，营地内可以换位。\n入场即计时，初始有 ${economy.initial} 个包子，每秒增加 ${economy.income} 个。招兵只补空位，首次消耗 ${economy.cost} 个，之后每次加 ${economy.increment}，最高 ${economy.maxCost} 个。\n攻破敌营即胜，时间到比较城防。`
+      ? `按住兵牌，在手牌和阵地间拖动，松开完成操作。拖到空手牌可收回，暂停产兵并保留进度。\n同字同级优先合成，最高 ${rules.maxLevel} 级。其他兵牌可在手牌与阵地间交换。铲子只能开垦相邻土地。\n扛旗小人踩到兵营时增加绿色进度，蓄满出兵。收回、换位和合成都免费。\n入场即计时，初始有 ${economy.initial} 个包子，每秒增加 ${economy.income} 个。招兵只补空位，首次消耗 ${economy.cost} 个，之后每次加 ${economy.increment}，最高 ${economy.maxCost} 个。\n攻破敌营即胜，时间到比较城防。`
       : "战时 " +
         format(Math.floor(b.time)) +
         "　歼敌 " +
@@ -121,10 +125,17 @@ function startBattle(canvas: HTMLCanvasElement, upload: () => void, art: BattleA
     el("reset").hidden = help;
     el("resume").hidden = !b.active;
     el("resume").textContent = help ? "知道了" : "继续";
+    if (result) report.show(b);
+    else report.clear();
     modal.showModal();
   }
   el("reset").onclick = () => {
     b = new Battle(types);
+    report.clear();
+    report = new BattleReport();
+    art.reset();
+    sound.reset();
+    ending = 0;
     clear();
     toast("");
     last = -1;
@@ -146,7 +157,10 @@ function startBattle(canvas: HTMLCanvasElement, upload: () => void, art: BattleA
   };
   el("recruit").onclick = () => {
     clear();
-    toast(b.recruit());
+    if (!b.active) return;
+    const message = b.recruit();
+    if (!message) sound.recruit();
+    toast(message);
   };
   function point(e: PointerEvent): Point {
     return {
@@ -154,97 +168,101 @@ function startBattle(canvas: HTMLCanvasElement, upload: () => void, art: BattleA
       y: (wide ? 285 : 480) + (e.clientY - innerHeight / 2) / z,
     };
   }
+  function cancelDrag() {
+    const back = sel?.pos ? { key: sel.key, from: sel.pos, start: performance.now() } : undefined;
+    clear();
+    rebound = back;
+    if (back) sound.cancel();
+  }
   function drop(key: number) {
     if (!sel) return;
-    if (key < 0 || sel.key === key) {
-      clear();
-      return;
-    }
-    if (key < handSize) {
-      if (b.mergeHand(sel.key, key)) toast("");
-      else if (sel.key < handSize && b.hand[key]) toast("需要同兵种、同等级且未满级的兵牌");
-      clear();
-      return;
-    }
-    const i = key - handSize;
-    if (b.place(sel.key, i)) {
+    const action = b.dropAction(sel.key, key);
+    const source = b.source(sel.key);
+    if (action && source && b.moveCard(sel.key, key)) {
+      const target = b.source(key);
+      if (action === "merge" && target && sel.pos) art.merge(source, target, sel.pos, b.time);
+      sound.drop(action, target?.level ?? 1, rules.maxLevel);
       toast("");
       clear();
       return;
     }
-    const source = b.source(sel.key);
-    toast(
-      source?.kind === shovel
-        ? "请选择相邻空地"
-        : b.boards[0][i] === undefined
-          ? "请先用铲子扩地"
-          : "需要同兵种、同等级",
-    );
-    sel.pos = undefined;
-    sel.hover = -1;
+    if (key >= 0 && key !== sel.key) {
+      if (b.source(sel.key)?.kind === shovel || b.source(key)?.kind === shovel)
+        toast("铲子只能开垦相邻空地");
+      else if (key >= handSize) toast("请先用铲子扩地");
+      else toast("手牌之间只能合成同字同级、未满级的兵牌");
+    }
+    cancelDrag();
+  }
+  function preview(): Selection | undefined {
+    if (!rebound) return sel;
+    const { key, from, start } = rebound;
+    const t = (performance.now() - start) / 170;
+    if (t >= 1) {
+      rebound = undefined;
+      return sel;
+    }
+    const end = key < handSize ? slotAt(key, wide, handSize) : campAt(0, key - handSize, wide);
+    const k = (1 - t) ** 3;
+    return {
+      key, hover: -1, returning: true, scale: 1 + 0.2 * k,
+      pos: { x: end.x + k * (from.x - end.x), y: end.y + k * (from.y - end.y) },
+    };
   }
   surface.onpointerdown = (e) => {
-    if (!b.active || !e.isPrimary || e.button !== 0 || modal.open) return;
-    const p = point(e),
-      key = sourceAt(p, wide, rules);
-    if (sel && sel.key !== key && (key >= handSize || b.canMergeHand(sel.key, key))) {
-      drop(key);
-      return;
-    }
-    if (key < 0 || !b.source(key)) {
-      clear();
-      return;
-    }
-    notice.hidden = true;
-    repeatTap = sel?.key === key;
-    sel = { key, hover: -1 };
-    down = p;
-    pointer = e.pointerId;
-    surface.setPointerCapture(pointer);
+    if (!b.active || !e.isPrimary || e.button !== 0 || modal.open || down) return;
+    const start = point(e),
+      key = sourceAt(start, wide, rules);
+    if (key < 0 || !b.source(key)) return;
+    down = { key, start, pointer: e.pointerId, touch: e.pointerType === "touch" };
+    surface.setPointerCapture(e.pointerId);
   };
-  surface.onpointermove = (e) => {
-    const p = point(e),
-      key = sourceAt(p, wide, rules);
-    surface.style.cursor =
-      sel && (key >= handSize ? b.legal(sel.key, key - handSize) : b.canMergeHand(sel.key, key))
-        ? "pointer"
-        : key >= 0 && b.source(key)
-          ? "grab"
-          : "default";
-    if (!sel || !down || pointer !== e.pointerId) return;
-    if (sel.pos || Math.hypot(p.x - down.x, p.y - down.y) > 7) {
-      sel.pos = p;
-      sel.hover = key;
+  function updateDrag(p: Point) {
+    if (!down) return;
+    // A press alone must never highlight a card or enable a later tap to drop it.
+    if (!sel && Math.hypot(p.x - down.start.x, p.y - down.start.y) <= 7) return;
+    rebound = undefined;
+    notice.hidden = true;
+    if (!sel) sound.lift();
+    // Hit testing always stays under the finger. Only the floating artwork lifts and snaps.
+    const hover = sourceAt(p, wide, rules);
+    const pos = { ...p };
+    if (b.dropAction(down.key, hover)) {
+      const center = hover < handSize ? slotAt(hover, wide, handSize) : campAt(0, hover - handSize, wide);
+      const weight = 0.75 * Math.max(0, 1 - Math.hypot(center.x - p.x, center.y - p.y) / 31);
+      pos.x += (center.x - p.x) * weight;
+      pos.y += (center.y - p.y) * weight;
     }
+    if (down.touch) pos.y -= Math.max(60, 46 / z);
+    pos.y = Math.max(65, pos.y);
+    sel = { key: down.key, pos, hover, scale: 1.20 };
+  }
+  surface.onpointermove = (e) => {
+    if (down && down.pointer !== e.pointerId) return;
+    const p = point(e);
+    updateDrag(p);
+    surface.style.cursor = sel ? "grabbing" : b.source(sourceAt(p, wide, rules)) ? "grab" : "default";
   };
   surface.onpointerup = (e) => {
-    if (pointer !== e.pointerId || !sel) return;
-    const key = sourceAt(point(e), wide, rules);
-    down = undefined;
-    pointer = -1;
-    if (sel.pos) drop(key);
-    else if (repeatTap) clear();
+    if (down?.pointer !== e.pointerId) return;
+    updateDrag(point(e));
+    if (sel) drop(sel.hover);
+    else clear();
   };
-  surface.onpointercancel = clear;
+  surface.onpointercancel = surface.onlostpointercapture = (e) => {
+    if (down?.pointer === e.pointerId) cancelDrag();
+  };
   addEventListener(
     "keydown",
     (e) => {
       if (e.repeat || modal.open || !b.active) return;
       if (e.key === "Escape") {
-        if (sel) clear();
+        if (down) clear();
         else show();
       }
       if (e.code === "Space") {
         e.preventDefault();
         el("recruit").click();
-      }
-      if (/^[1-6]$/.test(e.key) && Number(e.key) <= handSize) {
-        const key = Number(e.key) - 1;
-        if (sel && b.canMergeHand(sel.key, key)) drop(key);
-        else if (b.hand[key]) {
-          clear();
-          sel = { key, hover: -1 };
-        }
       }
     },
     true,
@@ -257,10 +275,20 @@ function startBattle(canvas: HTMLCanvasElement, upload: () => void, art: BattleA
     tick(dt: number) {
       if (modal.open) return;
       const d = Math.min(0.2, dt);
+      if (!b.active) {
+        // A finished simulation stays frozen, including its clock and patrol.
+        ending += d;
+        art.draw(c, b, wide, undefined, ending);
+        upload();
+        if (ending >= (b.hp.indexOf(0) >= 0 ? 0.95 : 0.25)) show(false, true);
+        return;
+      }
       clock += d * speed;
       accumulator += d * speed;
       while (accumulator >= step) {
         b.tick();
+        report.observe(b);
+        sound.observe(b);
         accumulator -= step;
         if (!b.active) break;
       }
@@ -268,9 +296,12 @@ function startBattle(canvas: HTMLCanvasElement, upload: () => void, art: BattleA
       if (timer.textContent !== remaining) timer.textContent = remaining;
       if (clock - last < 1 / 40 && b.active) return;
       last = clock;
-      art.draw(c, b, clock, wide, sel);
+      if (!b.active) {
+        clear();
+        sound.finish(b);
+      }
+      art.draw(c, b, wide, preview());
       upload();
-      if (!b.active) show();
     },
   };
 }
