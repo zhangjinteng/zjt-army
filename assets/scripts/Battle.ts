@@ -10,6 +10,12 @@ export const types = [
   { name: "盾", hp: 102, speed: 22, range: 24, gap: 1.1, damage: 9, siege: 0.09, windup: 5, cap: 20 },
   { name: "刀", hp: 60, speed: 30, range: 24, gap: 0.84, damage: 18, siege: 0.11, windup: 8, cap: 24 },
 ];
+// Rows attack columns; both use the types order: 弓, 盾, 刀.
+const troopDamageMultiplier = [
+  [1, 0.7, 1],
+  [1, 1, 0.8],
+  [0.85, 1, 1],
+] as const;
 export const shovel = 3;
 export type Team = 0 | 1;
 export type Phase = "fight" | "win" | "loss" | "draw";
@@ -516,8 +522,7 @@ export class Battle {
     let damage = spec.damage * (1 + 0.23 * (u.level - 1));
     if ("hp" in to) {
       if (to.hp <= 0) return;
-      if (u.kind === 0 && to.kind === 1) damage *= 0.4;
-      if (u.kind === 2 && to.kind === 0) damage *= 1.4;
+      damage *= troopDamageMultiplier[u.kind][to.kind];
     } else damage = Math.max(1, damage * spec.siege);
     if (u.kind === 0) {
       this.shots.push({
@@ -662,7 +667,9 @@ export class Battle {
           if ("hp" in target) target.attackers++;
           u.aim = target;
           u.attack = 0;
-          u.wait = spec.gap + ((u.id % 5) - 2) * step;
+          // Slow wall attacks by one tick to keep the seeded siege within 180-240s.
+          const siegeRecovery = "hp" in target ? 0 : step;
+          u.wait = spec.gap + ((u.id % 5) - 2) * step + siegeRecovery;
         }
       } else {
         u.drawDelay = true;

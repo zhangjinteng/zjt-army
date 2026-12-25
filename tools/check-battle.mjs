@@ -82,6 +82,25 @@ function soldier(game, team, kind, x, y) {
   game.counts[team][kind]++;
   return u;
 }
+// Check the first landed hit for every matchup, including arrow travel and rounding.
+for (const team of [0, 1]) {
+  for (let level = 1; level <= 6; level++) {
+    for (const [attack, spec] of types.entries()) {
+      for (const [defend, target] of types.entries()) {
+        const game = field();
+        soldier(game, team, attack, 216, 420).level = level;
+        const victim = soldier(game, 1 - team, defend, 216, team ? 440 : 400);
+        victim.wait = 5;
+        for (let t = 0; t < 45 && victim.hp === target.hp; t++) game.tick();
+        const matchup = spec.name + target.name;
+        const reduction = { 弓盾: 30, 盾刀: 20, 刀弓: 15 }[matchup] ?? 0;
+        const base = spec.damage * (1 + 0.23 * (level - 1));
+        assert.equal(target.hp - victim.hp, Math.round(base * (100 - reduction) / 100),
+          `team ${team}, level ${level}, ${spec.name} -> ${target.name}`);
+      }
+    }
+  }
+}
 for (const team of [0, 1]) {
   const game = field(),
     dir = team ? 1 : -1;
@@ -216,10 +235,10 @@ for (let i = 0; i < 47; i++) {
 assert.equal(releases.size, 3, "bows stagger the first volley");
 assert.deepEqual(
   hits.map((e) => e.damage),
-  [4, 4, 4],
+  [7, 7, 7],
   "separate impacts with shield reduction",
 );
-assert.equal(defender.hp, types[1].hp - 12);
+assert.equal(defender.hp, types[1].hp - 21);
 assert.ok(defender.hurt > 0 && defender.knockY < 0);
 
 const split = field();
