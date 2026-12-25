@@ -1,7 +1,8 @@
 import { BattleReport } from "./BattleReport";
 import { BattleSound } from "./BattleSound";
 import { Battle, BattleConfig, parseBattleConfig, Point, shovel, pitch, step, handPitch } from "./Battle";
-import { BattleArt, Selection, layout, campAt, slotAt } from "./BattleArt";
+import { BattleArt, layout } from "./BattleArt";
+import { CardMotion, Selection, campAt, slotAt } from "./CardMotion";
 
 function el(id: string) {
   return document.getElementById(id)!;
@@ -69,15 +70,15 @@ function startBattle(canvas: HTMLCanvasElement, upload: () => void, art: BattleA
     wide = false,
     z = 1;
   let sel: Selection | undefined,
-    rebound: { key: number; from: Point; start: number } | undefined,
     down: { key: number; start: Point; pointer: number; touch: boolean } | undefined;
   function clear() {
-    rebound = undefined;
+    art.cards.drag = undefined;
     surface.style.cursor = "default";
     sel = down = undefined;
   }
   function resize() {
     clear();
+    art.cards = new CardMotion();
     const w = innerWidth,
       h = innerHeight;
     const size = layout(w, h);
@@ -158,8 +159,13 @@ function startBattle(canvas: HTMLCanvasElement, upload: () => void, art: BattleA
   el("recruit").onclick = () => {
     clear();
     if (!b.active) return;
+    const empty: number[] = [];
+    b.hand.forEach((card, i) => { if (!card) empty.push(i); });
     const message = b.recruit();
-    if (!message) sound.recruit();
+    if (!message) {
+      art.cards.deal(b, empty, wide);
+      sound.recruit(empty.length);
+    }
     toast(message);
   };
   function point(e: PointerEvent): Point {
@@ -169,18 +175,20 @@ function startBattle(canvas: HTMLCanvasElement, upload: () => void, art: BattleA
     };
   }
   function cancelDrag() {
-    const back = sel?.pos ? { key: sel.key, from: sel.pos, start: performance.now() } : undefined;
+    if (sel) {
+      art.cards.drop(b, sel, wide, b.source(sel.key)!, "cancel", b.effects.length);
+      sound.cancel();
+    }
     clear();
-    rebound = back;
-    if (back) sound.cancel();
   }
   function drop(key: number) {
     if (!sel) return;
     const action = b.dropAction(sel.key, key);
     const source = b.source(sel.key);
+    const firstFX = b.effects.length;
     if (action && source && b.moveCard(sel.key, key)) {
       const target = b.source(key);
-      if (action === "merge" && target && sel.pos) art.merge(source, target, sel.pos, b.time);
+      art.cards.drop(b, sel, wide, source, action, firstFX);
       sound.drop(action, target?.level ?? 1, rules.maxLevel);
       toast("");
       clear();
@@ -194,21 +202,6 @@ function startBattle(canvas: HTMLCanvasElement, upload: () => void, art: BattleA
     }
     cancelDrag();
   }
-  function preview(): Selection | undefined {
-    if (!rebound) return sel;
-    const { key, from, start } = rebound;
-    const t = (performance.now() - start) / 170;
-    if (t >= 1) {
-      rebound = undefined;
-      return sel;
-    }
-    const end = key < handSize ? slotAt(key, wide, handSize) : campAt(0, key - handSize, wide);
-    const k = (1 - t) ** 3;
-    return {
-      key, hover: -1, returning: true, scale: 1 + 0.2 * k,
-      pos: { x: end.x + k * (from.x - end.x), y: end.y + k * (from.y - end.y) },
-    };
-  }
   surface.onpointerdown = (e) => {
     if (!b.active || !e.isPrimary || e.button !== 0 || modal.open || down) return;
     const start = point(e),
@@ -221,7 +214,6 @@ function startBattle(canvas: HTMLCanvasElement, upload: () => void, art: BattleA
     if (!down) return;
     // A press alone must never highlight a card or enable a later tap to drop it.
     if (!sel && Math.hypot(p.x - down.start.x, p.y - down.start.y) <= 7) return;
-    rebound = undefined;
     notice.hidden = true;
     if (!sel) sound.lift();
     // Hit testing always stays under the finger. Only the floating artwork lifts and snaps.
@@ -233,9 +225,11 @@ function startBattle(canvas: HTMLCanvasElement, upload: () => void, art: BattleA
       pos.x += (center.x - p.x) * weight;
       pos.y += (center.y - p.y) * weight;
     }
-    if (down.touch) pos.y -= Math.max(60, 46 / z);
+    pos.y -= down.touch ? Math.max(60, 46 / z) : 46;
+    if (!wide && hover >= 0 && hover < handSize) pos.y = Math.min(pos.y, 721);
     pos.y = Math.max(65, pos.y);
-    sel = { key: down.key, pos, hover, scale: 1.20 };
+    sel = { key: down.key, pos, hover };
+    art.cards.track(sel);
   }
   surface.onpointermove = (e) => {
     if (down && down.pointer !== e.pointerId) return;
@@ -275,6 +269,7 @@ function startBattle(canvas: HTMLCanvasElement, upload: () => void, art: BattleA
     tick(dt: number) {
       if (modal.open) return;
       const d = Math.min(0.2, dt);
+      art.cards.advance(d);
       if (!b.active) {
         // A finished simulation stays frozen, including its clock and patrol.
         ending += d;
@@ -294,13 +289,13 @@ function startBattle(canvas: HTMLCanvasElement, upload: () => void, art: BattleA
       }
       const remaining = format(Math.max(0, Math.ceil(duration - b.time)));
       if (timer.textContent !== remaining) timer.textContent = remaining;
-      if (clock - last < 1 / 40 && b.active) return;
+      if (clock - last < 1 / 40 && b.active && !sel && !art.cards.moves.size) return;
       last = clock;
       if (!b.active) {
         clear();
         sound.finish(b);
       }
-      art.draw(c, b, wide, preview());
+      art.draw(c, b, wide, sel);
       upload();
     },
   };

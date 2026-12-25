@@ -3,14 +3,14 @@ import { readFileSync } from "node:fs";
 import { build } from "esbuild";
 const { outputFiles } = await build({
   stdin: {
-    contents: "export * from './assets/scripts/Battle';export * from './assets/scripts/FormationView';",
+    contents: "export * from './assets/scripts/Battle';export * from './assets/scripts/FormationView';export * from './assets/scripts/CardMotion';",
     resolveDir: process.cwd(),
   },
   bundle: true,
   write: false,
   format: "esm",
 });
-const { Battle, parseBattleConfig, step, center, FormationView, returnTime } = await import(
+const { Battle, parseBattleConfig, step, center, FormationView, returnTime, CardMotion, anchor, position } = await import(
   "data:text/javascript;base64," + Buffer.from(outputFiles[0].contents).toString("base64")
 );
 const liveTypes = parseBattleConfig(JSON.parse(readFileSync("web/battle-config.json", "utf8")));
@@ -23,6 +23,49 @@ if (process.argv.includes("--check-config")) {
 const config = JSON.parse(readFileSync("tools/fixtures/original-balance.json", "utf8"));
 const types = parseBattleConfig(config);
 const { duration, health, fullCharge } = types.rules;
+// Interleaving animations cannot delay commands or consume simulation ticks.
+for (const wide of [false, true]) {
+  const game = new Battle(types);
+  const cards = new CardMotion();
+  function move(key, hover) {
+    const sel = { key, hover, pos: anchor(hover, wide, game.hand.length) };
+    cards.track(sel);
+    const action = game.dropAction(key, hover);
+    const src = game.source(key), start = game.effects.length;
+    assert.ok(game.moveCard(key, hover));
+    cards.drop(game, sel, wide, src, action, start);
+    assert.ok(game.effects.slice(start).every(fx => cards.handled.has(fx)));
+  }
+  move(0, 1);
+  cards.advance(0.11);
+  move(3, 2);
+  assert.equal(cards.moves.size, 2);
+  assert.equal(game.time, 0);
+  cards.advance(0.65);
+  assert.deepEqual([...cards.moves.keys()], [2]);
+  move(1, 7);
+  move(2, 7);
+  assert.equal(cards.moves.get(2).card, game.hand[2]);
+  assert.equal(cards.moves.get(7).card, game.source(7));
+  move(4, 8);
+  assert.equal(cards.moves.get(8).action, "dig");
+  for (let i = 0; i < 8 / step; i++) game.tick();
+  cards.advance(1);
+  const kept = game.hand[2];
+  assert.equal(game.recruit(), "");
+  cards.deal(game, [0, 1, 3, 4], wide);
+  assert.equal(game.hand[2], kept);
+  assert.ok(!cards.moves.has(2));
+  const draw = cards.moves.get(0);
+  assert.deepEqual(position(draw, 1), anchor(0, wide, 5));
+  assert.ok(position(draw, 0.5).y < draw.to.y);
+  cards.advance(0.05);
+  move(0, 8);
+  assert.ok(!cards.moves.has(0) && cards.moves.has(4));
+  assert.equal(game.source(8), draw.card);
+  cards.advance(1);
+  assert.equal(cards.moves.size, 0);
+}
 // Combining reserve cards frees only the source slot and does not deploy or spend.
 const reserve = new Battle(types);
 assert.ok(reserve.mergeHand(0, 1));

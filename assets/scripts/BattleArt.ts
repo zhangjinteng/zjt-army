@@ -5,16 +5,15 @@ import {
   Point,
   Team,
   Unit,
-  center,
   handPitch,
-  handCenter,
   openable,
   pitch,
   shovel,
   walkFrames,
 } from "./Battle";
 import { FormationView } from "./FormationView";
-import { opening, promotion, impact, launchInk, ruin } from "./BattleEffects";
+import { opening, promotion, impact, launchInk, ruin, burst, corners, trail, earth, sealScale, PatrolMotion } from "./BattleEffects";
+import { CardMotion, Selection, anchor, campAt, clamp, easeOut, pantry, position, project, slotAt, travel } from "./CardMotion";
 type C = CanvasRenderingContext2D;
 const ink = "#241b20",
   red = "#cb3440",
@@ -30,24 +29,8 @@ const fieldGlyphs = [
 const hipShift = [2.8, 2.3, 1.6, 1.2, 0.6, 0.9, 1.3, 1.8, 2.4, 2.5, 2, 1.4, 0, 0.4, 1.1, 1.5, 2.2, 2.9, 3.8];
 const levels = ["#fffdf8", "#c5eba9", "#b2e2ff", "#dfc6ff", "#ffdd99", "#ffa096"];
 const digits = ["#fff", "#95e55d", "#6cbfff", "#c990ff", "#ffb84d", "#f15947"];
-// Rotate coordinates only: calligraphy, health bars and pointer targets stay upright.
 export function layout(w: number, h: number, wide = w / h >= 1.2) {
   return { wide, z: wide ? Math.min(w / 900, h / 570) : Math.min(w / 432, h / 960) };
-}
-function project(p: Point, wide: boolean) {
-  return wide ? { x: 869 - p.y, y: 37 + p.x } : p;
-}
-export const campAt = (team: Team, i: number, wide: boolean) => project(center(team, i), wide);
-export function slotAt(i: number, wide: boolean, count: number) {
-  const p = handCenter(i, count);
-  return wide ? { x: p.x + 192, y: 514 } : p;
-}
-export interface Selection {
-  key: number;
-  pos?: Point;
-  hover: number;
-  returning?: boolean;
-  scale?: number;
 }
 function ellipse(c: C, x: number, y: number, w: number, h: number, color: string) {
   c.beginPath();
@@ -151,23 +134,22 @@ async function load(path: string) {
 }
 export class BattleArt {
   private formation = new FormationView();
+  private runners = [new PatrolMotion(), new PatrolMotion()];
   private lastTick = 0;
   private firstWave = false;
   private readyAt = -1;
-  private fusion?: { target: Card; source: Card; start: Point; at: number };
+  cards = new CardMotion();
+  private trailingHp = [0, 0];
 
   reset() {
     this.formation.reset();
+    this.runners = [new PatrolMotion(), new PatrolMotion()];
     this.firstWave = false;
     this.lastTick = 0;
     this.readyAt = -1;
-    this.fusion = undefined;
+    this.cards = new CardMotion();
+    this.trailingHp = [0, 0];
   }
-
-  merge(source: Card, target: Card, start: Point, at: number) {
-    this.fusion = { source, target, start, at };
-  }
-
   private sheet: HTMLImageElement;
   private intro: HTMLImageElement;
   private mountains: HTMLImageElement;
@@ -243,9 +225,9 @@ export class BattleArt {
     c.fillRect(0, 0, w, h);
   }
   draw(c: C, b: Battle, wide: boolean, sel?: Selection, ending = 0) {
-    this.formation.update(b.units, Math.min(0.1, Math.max(0, b.time - this.lastTick)));
+    const dt = Math.max(0, b.time - this.lastTick);
+    this.formation.update(b.units, Math.min(0.1, dt));
     this.lastTick = b.time;
-    if (this.fusion && b.time - this.fusion.at > 0.5) this.fusion = undefined;
     if (b.flights.some(f => !f.squad[0].team) || b.counts[0].some(Boolean)) this.firstWave = true;
     const { width: w, height: h } = c.canvas,
       z = layout(w, h, wide).z;
@@ -258,8 +240,7 @@ export class BattleArt {
     const { health, fullCharge, handSize } = b.config.rules;
     const handWidth = handPitch(handSize) - 4;
     const selection = sel ? b.source(sel.key) : null;
-    const targeting = sel && !sel.returning;
-    if (targeting && selection?.kind === shovel)
+    if (sel && selection?.kind === shovel)
       for (let i = 0; i < b.boards[0].length; i++) {
         const { x, y } = campAt(0, i, wide);
         if (b.boards[0][i] === undefined)
@@ -304,22 +285,16 @@ export class BattleArt {
         const ready = !!slot && slot.charge + b.types[slot.kind].gain[slot.level - 1] >= fullCharge;
         const key = i + handSize;
         if (slot && ready && !team) {
-          const glow = 0.52 + 0.23 * Math.sin(7 * b.time + i);
+          const glow = 0.55 + 0.25 * Math.sin(5 * this.cards.time + i);
           box(c, p.x - 23, p.y - 23, 46, 46, "", "rgba(255,214,82," + glow + ")", 5, 4);
         }
-        this.cardAt(c, b, p, slot, team, pitch, sel?.key === key && !team, pulse, ready);
+        this.cardAt(c, b, p, slot, team, pitch, sel?.key === key && !team, key, pulse, ready);
       });
       c.restore();
       if (collapse)
         cells.forEach((cell, i) => {
           if (cell !== undefined) ruin(c, campAt(team, i, wide), ending, i);
         });
-      if (!team && targeting) {
-        for (let i = 0; i < b.boards[0].length; i++)
-          if (b.dropAction(sel.key, i + handSize)) {
-            this.target(c, campAt(0, i, wide), 44, sel.hover === i + handSize);
-          }
-      }
     }
     for (const fx of effects) if (fx.style === "death" || fx.style === "rally") this.effect(c, fx, wide, b);
     // Paint all ground shadows first so a nearby soldier never darkens another's strokes.
@@ -336,12 +311,17 @@ export class BattleArt {
       const t = flight.age / flight.ticks;
       launchInk(c, start, t, flight.squad.length, !!flight.squad[0].team);
       if (!t) continue;
-      for (const u of flight.squad) {
+      for (const [index, u] of flight.squad.entries()) {
         const end = project(u, wide);
-        const x = start.x + (end.x - start.x) * t;
-        const y = start.y + (end.y - start.y) * t;
-        const lift = 4 * t * (1 - t) * (wide ? 26 : 44);
-        this.pose(c, u.kind, u.team, 1 + u.walk, x, y - lift, fieldGlyphs[u.kind].scale * Math.min(1, t * 5) * (1 + 0.23 * Math.sin(t * Math.PI)));
+        const delay = index * 0.04;
+        const travel = clamp((t - delay) / (1 - delay));
+        if (!travel) continue;
+        const x = start.x + (end.x - start.x) * travel;
+        const y = start.y + (end.y - start.y) * travel;
+        const lift = 4 * travel * (1 - travel) * (wide ? 26 : 44);
+        ellipse(c, x, y + 13, 7 * travel, 2, "#241f2524");
+        this.pose(c, u.kind, u.team, 1 + u.walk, x, y - lift,
+          fieldGlyphs[u.kind].scale * Math.min(1, travel * 5) * (1 + 0.23 * Math.sin(travel * Math.PI)));
       }
     }
     for (const shot of b.shots) {
@@ -353,19 +333,63 @@ export class BattleArt {
       c.save();
       c.translate(start.x + dx * p, start.y + dy * p - 14 * Math.sin(Math.PI * p));
       c.rotate(Math.atan2(dy - 44 * Math.cos(Math.PI * p), dx));
-      path(c, "", "#fffae7a6", 2, -38, 0, -8, 0);
+      path(c, "#fff9d9ae", "", 0, -42, 0, -10, -1.5, -2, 0, -10, 1.5);
+      path(c, "", shot.team ? "#a135303c" : "#33232a42", 1, -28, 2, -12, 1);
       path(c, "", "#342920", 1.2, -19, 0, 1, 0);
       path(c, ink, "", 0, -4, -2.5, 4, 0, -4, 2.5);
       path(c, shot.team ? red : ink, "", 0, -14, 0, -21, -2.4, -19, 0, -21, 2.4);
       c.restore();
     }
+    for (const team of [0, 1] as const) this.commander(c, b, team, wide);
+    if (!this.firstWave && b.active && b.time < 18) opening(c, b, wide);
+    const labels: Point[] = [];
+    for (const fx of effects)
+      if (fx.handSlot === undefined && !this.cards.handled.has(fx) &&
+          fx.style !== "charge" && fx.style !== "death" && fx.style !== "rally")
+        this.effect(c, fx, wide, b, labels);
+    if (!wide && b.units.some(u => u.x < 55 && u.y > 610))
+      box(c, -6, 630, 39, 110, "#fff8e9e8", "#947b5e66", 0.8, 5);
+    for (let kind = 0; kind < 3; kind++) {
+      const y = (wide ? 210 : 648) + kind * (wide ? 44 : 35);
+      this.pose(c, kind, 0, 0, wide ? 42 : 14, y, wide ? 1.1 : 0.88);
+      text(
+        c,
+        b.counts[0][kind] + "/" + b.types[kind].cap,
+        wide ? 42 : 15,
+        y + (wide ? 16 : 13),
+        wide ? 12 : 10,
+        "#fff",
+        2,
+      );
+    }
+    b.hand.forEach((card, i) => {
+      const p = slotAt(i, wide, handSize);
+      this.cardAt(c, b, p, card, 0, handWidth, sel?.key === i, i);
+      if (!sel && card && !this.cards.moves.has(i) && b.hand.some((_, j) => b.canMergeHand(i, j))) {
+        c.save();
+        c.globalAlpha = 0.54 + 0.24 * Math.sin(5 * this.cards.time);
+        corners(c, p, handWidth - 3, gold, 2.4);
+        c.restore();
+      }
+    });
+    const stock = pantry(wide);
+    const spend = Math.sin(Math.PI * clamp((this.cards.time - this.cards.dealtAt) / 0.21));
+    bun(c, stock.x, stock.y, 1 + spend * 0.17);
+    text(c, String(b.buns), stock.x, stock.y + 20 - spend * 4, 22 + spend * 4, "#ffdb36", 3.5);
+    this.recruit(c, b, wide);
+    this.movingCards(c, b, wide);
+    // Keep fortress numbers above the paths of incoming reinforcements.
     for (const team of [0, 1] as const) {
-      this.commander(c, b, team, wide);
       c.save();
       if (wide) c.translate((team ? 701 : 199) - 216, 0);
       const y = wide ? 32 : team ? 28 : 763;
+      const hp = b.hp[team];
+      this.trailingHp[team] = Math.max(hp, hp + (this.trailingHp[team] - hp) * Math.exp(-dt * 2.8));
       box(c, 157, y - 5, 121, 10, "#70303a", ink, 1.5);
-      box(c, 158, y - 4, (119 * b.hp[team]) / health, 8, "#e64a4a");
+      c.fillStyle = "#ffce70";
+      c.fillRect(158, y - 4, 119 * this.trailingHp[team] / health, 8);
+      c.fillStyle = "#e64a4a";
+      c.fillRect(158, y - 4, 119 * hp / health, 8);
       if (strikes[team]) box(c, 157, y - 6, 121, 12, "rgba(255,201,98," + strikes[team] * 0.7 + ")", "", 0, 2);
       path(
         c,
@@ -394,69 +418,20 @@ export class BattleArt {
       text(c, b.hp[team] + "/" + health, 218, y, 13, "white", 2);
       c.restore();
     }
-    if (!this.firstWave && b.active && b.time < 18) opening(c, b, wide);
-    const labels: Point[] = [];
-    for (const fx of effects)
-      if (fx.handSlot === undefined && fx.style !== "charge" && fx.style !== "death" && fx.style !== "rally")
-        this.effect(c, fx, wide, b, labels);
-    if (!wide && b.units.some(u => u.x < 55 && u.y > 610))
-      box(c, -6, 630, 39, 110, "#fff8e9e8", "#947b5e66", 0.8, 5);
-    for (let kind = 0; kind < 3; kind++) {
-      const y = (wide ? 210 : 648) + kind * (wide ? 44 : 35);
-      this.pose(c, kind, 0, 0, wide ? 42 : 14, y, wide ? 1.1 : 0.88);
-      text(
-        c,
-        b.counts[0][kind] + "/" + b.types[kind].cap,
-        wide ? 42 : 15,
-        y + (wide ? 16 : 13),
-        wide ? 12 : 10,
-        "#fff",
-        2,
-      );
-    }
-    b.hand.forEach((card, i) => {
-      const p = slotAt(i, wide, handSize);
-      this.cardAt(c, b, p, card, 0, handWidth, sel?.key === i);
-      if (targeting && b.dropAction(sel.key, i)) this.target(c, p, handWidth - 2, sel.hover === i);
-    });
-    for (const fx of effects) if (fx.handSlot !== undefined) this.effect(c, fx, wide, b);
-    c.save();
-    if (wide) c.translate(192, -283);
-    bun(c, 43, 791, 1);
-    text(c, String(b.buns), 43, 811, 22, "#ffdb36", 3.5);
-    c.restore();
-    this.recruit(c, b, wide);
-    if (sel?.pos && selection) {
-      c.save();
-      c.translate(sel.pos.x, sel.pos.y);
-      const scale = sel.scale ?? 1;
-      c.scale(scale, scale);
-      c.shadowColor = "#51290966";
-      c.shadowBlur = 6;
-      this.tile(c, { x: 0, y: 0 }, selection, 0, handWidth - 2, true, fullCharge);
-      c.restore();
-      const action = b.dropAction(sel.key, sel.hover);
-      if (action) {
-        const label = { store: "收回", swap: "交换", merge: "合成", deploy: "放置", dig: "开垦" }[action];
-        const x = sel.pos.x, y = sel.pos.y - (handWidth * scale / 2 + 16);
-        const name = action === "merge" ? label + " · " + (selection.level + 1) + "级" : label;
-        const r = action === "merge" ? 42 : 24;
-        box(c, x - r, y - 12, r * 2, 24, action === "merge" ? "#9f3221" : "#3d2b25", gold, 1, 5);
-        text(c, name, x, y, 14, "#fff9df");
-      }
-    }
+    if (sel && selection) this.dragged(c, b, sel, selection, wide);
     c.restore();
   }
   private recruit(c: C, b: Battle, wide: boolean) {
     const empty = b.hand.filter(card => !card).length;
     const ready = b.active && empty > 0 && b.buns >= b.cost;
     if (!ready) this.readyAt = -1;
-    else if (this.readyAt < 0) this.readyAt = b.time;
-    const age = b.time - this.readyAt;
+    else if (this.readyAt < 0) this.readyAt = this.cards.time;
+    const age = this.cards.time - this.readyAt;
     const bounce = ready ? Math.sin(Math.PI * Math.min(1, age * 3)) : 0;
+    const press = Math.sin(Math.PI * clamp((this.cards.time - this.cards.dealtAt) / 0.13));
     c.save();
     c.translate(wide ? 645 : 216, (wide ? 513 : 857) - 4 * bounce);
-    c.scale(1 + bounce * 0.045, 1 + bounce * 0.045);
+    c.scale(1 + bounce * 0.045 - press * 0.05, 1 + bounce * 0.045 - press * 0.12);
     if (ready) {
       c.save();
       c.shadowColor = "#ffad16";
@@ -481,20 +456,40 @@ export class BattleArt {
   }
 
   private cardAt(c: C, b: Battle, pos: Point, slot: Card | null, team: Team, size: number,
-    selected: boolean, pulse?: number, ready = false) {
-    const charge = b.config.rules.fullCharge;
-    const fusion = this.fusion?.target === slot ? this.fusion : undefined;
-    const time = fusion ? b.time - fusion.at : -1;
-    const kick = pulse === undefined ? 0 : Math.sin(pulse * Math.PI * 2) * (1 - pulse);
-    const pop = time < 0 ? 0 : Math.sin(Math.PI * 2 * Math.min(1, time / 0.45)) * (1 - time / 0.45);
+    selected: boolean, key: number, pulse?: number, ready = false) {
+    const full = b.config.rules.fullCharge;
+    const m = !team ? this.cards.moves.get(key) : undefined;
+    const age = m ? this.cards.time - m.start : 0;
+    const elapsed = m ? age - travel[m.action] : 0;
+    if (m && elapsed < 0 && m.action !== "dig" && m.action !== "merge") {
+      this.tile(c, pos, null, team, size, false, full);
+      return;
+    }
+    const kick = pulse === undefined ? 0 : Math.sin(pulse * tau) * (1 - pulse);
+    const pop = m?.action === "merge" ? sealScale(age) :
+      m ? 1 + 0.16 * Math.sin(clamp(elapsed / 0.21) * tau) * (1 - clamp(elapsed / 0.21)) : 1;
+    const dig = m?.action === "dig" && slot === null ? 0.62 + 0.38 * easeOut(age / 0.15) : 1;
+    const shake = m?.action === "merge" && slot?.level === b.config.rules.maxLevel
+      ? Math.sin(elapsed * 87) * 2 * (1 - clamp((elapsed - 0.08) / 0.22)) : 0;
     c.save();
-    c.translate(pos.x, pos.y - kick * 4);
-    c.scale(1 + 0.22 * pop + 0.10 * kick, 1 + 0.22 * pop - 0.06 * kick);
-    this.tile(c, { x: 0, y: 0 }, slot, team, size, selected, charge);
-    if (slot && size === pitch && (slot.charge || pulse !== undefined)) {
+    c.translate(pos.x + shake, pos.y - kick * 3);
+    const border = Math.min(pop, size === pitch ? 1.11 : 1.05);
+    c.scale(dig * border + 0.09 * kick, dig * border - 0.11 * kick);
+    let visibleCharge = slot?.charge ?? 0;
+    if (slot && pulse !== undefined) {
+      const gain = b.types[slot.kind].gain[slot.level - 1];
+      const t = easeOut(pulse * 2);
+      // Wrap through full on the step that actually dispatches a squad.
+      const before = slot.charge - gain;
+      visibleCharge = before < 0
+        ? (pulse < 0.3 ? full + before * (1 - easeOut(pulse / 0.3)) : slot.charge)
+        : before + gain * t;
+    }
+    this.tile(c, { x: 0, y: 0 }, slot, team, size, false, full, visibleCharge, pop / border);
+    if (slot && size === pitch && (visibleCharge || pulse !== undefined)) {
       const length = size - 8;
       box(c, -length / 2, 15, length, 4.5, "#4a4237", "", 0, 2);
-      const bar = length * Math.min(1, slot.charge / charge);
+      const bar = length * Math.min(1, visibleCharge / full);
       if (bar > 0) box(c, -length / 2, 15, Math.max(2, bar), 4.5, ready ? gold : "#69da85", "", 0, 2);
       if (pulse !== undefined) {
         c.globalAlpha *= 1 - pulse;
@@ -502,18 +497,115 @@ export class BattleArt {
         box(c, -r, -r, 2 * r, 2 * r, "#fffac330", ready ? gold : "#78e792", 2.5, 3);
       }
     }
+    if (selected) {
+      c.globalAlpha = 1;
+      const r = size / 2 - 1;
+      box(c, -r, -r, 2 * r, 2 * r, "#fffaf1ac");
+      corners(c, {x: 0, y: 0}, size - 2, gold, 3);
+    }
     c.restore();
-    if (fusion && time < 0.13) {
-      const t = 1 - time / 0.13;
+  }
+
+  private movingCards(c: C, b: Battle, wide: boolean) {
+    for (const [key, m] of this.cards.moves) {
+      const age = this.cards.time - m.start;
+      if (age < 0) continue;
+      const action = m.action;
+      const t = clamp(age / travel[action]);
+      const p = position(m, t);
+      if (t < 1) {
+        trail(c, m, t);
+        c.save();
+        c.translate(p.x, p.y);
+        const scale = action === "draw" ? 0.40 + 0.58 * easeOut(t) :
+          action === "merge" ? 1.2 - 0.55 * t : 1.17 - 0.17 * t;
+        c.scale(scale, scale);
+        c.rotate((action === "dig" ? -0.72 : -0.16) * Math.sin(Math.PI * t));
+        this.token(c, m.card);
+        c.restore();
+        continue;
+      }
       c.save();
-      c.translate(pos.x + (fusion.start.x - pos.x) * t * t, pos.y + (fusion.start.y - pos.y) * t * t);
-      c.scale(t, t);
-      c.globalAlpha = t * 0.86;
-      this.tile(c, { x: 0, y: 0 }, fusion.source, 0, size, true, charge);
+      c.translate(p.x, p.y);
+      const settle = age - travel[action];
+      if (action === "merge") {
+        promotion(c, age, m.card.level + 1, b.config.rules.maxLevel, !wide && key < b.hand.length);
+      } else if (action === "dig") {
+        earth(c, settle / 0.39);
+        if (settle < 0.17) {
+          c.globalAlpha = 1 - settle / 0.17;
+          c.rotate(settle * 5);
+          c.translate(6, -6 - settle * 60);
+          spade(c);
+        }
+      } else if (action !== "cancel") {
+        const v = settle / 0.21;
+        burst(c, v, 7, 33, action === "draw" ? "#bb761e" : ink, 0.8);
+        c.globalAlpha = (1 - v) * 0.76;
+        corners(c, {x: 0, y: 0}, 40 + v * 15, gold, 3);
+      }
       c.restore();
     }
   }
 
+  private token(c: C, card: Card) {
+    ellipse(c, 1, 15, 14, 3, "#281c2430");
+    if (card.kind === shovel) spade(c);
+    else {
+      this.pose(c, card.kind, 0, 0, 0, 0, 1.45);
+      text(c, String(card.level), 17, -16, 12, digits[card.level - 1], 2.4);
+    }
+  }
+
+  private dragged(c: C, b: Battle, sel: Selection, card: Card, wide: boolean) {
+    const hand = b.hand.length;
+    const colors = { store: "#27998b", deploy: "#38834a", swap: "#317fc5", dig: "#9b6229", merge: "#ec9b16" };
+    const labels = { store: "收回", swap: "交换", merge: "合成", deploy: "放置", dig: "开垦" };
+    const drag = this.cards.drag!;
+    const lift = clamp((this.cards.time - drag.start) / 0.13);
+    const scale = 1 + 0.14 * easeOut(lift) + 0.09 * Math.sin(lift * Math.PI);
+    const width = handPitch(hand) - 4;
+    for (let i = 0; i < b.boards[0].length + hand; i++) {
+      const action = b.dropAction(sel.key, i);
+      if (!action) continue;
+      const p = anchor(i, wide, hand), hover = i === sel.hover;
+      const size = i < hand ? width - 2 : pitch - 2;
+      c.save();
+      c.globalAlpha = hover ? 0.97 : action === "merge" ? 0.82 : 0.5;
+      if (hover) {
+        box(c, p.x - size / 2, p.y - size / 2, size, size, colors[action] + "36", "#fffae9", 2);
+        if (wide || i >= hand) path(c, "", colors[action] + "ab", 1.8, p.x, p.y, sel.pos.x, sel.pos.y);
+      }
+      corners(c, p, size, colors[action], hover ? 4 : 2);
+      c.restore();
+    }
+    const points = drag.points;
+    for (let i = 1; i < points.length; i++) {
+      const a = points[i - 1], d = points[i];
+      const t = i / points.length;
+      path(c, "", "#60402730", 1 + 5 * t, a.x, a.y, d.x, d.y);
+      if (i % 2) ellipse(c, a.x - 4, a.y + 4, 1 + t, 1, "#6b453c60");
+    }
+    const p = sel.pos;
+    c.save();
+    c.translate(p.x, p.y);
+    c.rotate(drag.tilt + 0.045 * Math.sin(Math.PI * lift));
+    c.scale(scale, scale);
+    c.shadowColor = "#43220966";
+    c.shadowBlur = 7;
+    c.shadowOffsetY = 5;
+    this.tile(c, { x: 0, y: 0 }, card, 0, width - 2, true, b.config.rules.fullCharge);
+    c.restore();
+    const action = b.dropAction(sel.key, sel.hover);
+    if (action) {
+      const r = action === "merge" ? 43 : 25;
+      const x = Math.max(r, Math.min((wide ? 900 : 432) - r, p.x));
+      const y = Math.max(13, p.y - width * scale / 2 - 16);
+      box(c, x - r, y - 12, 2 * r, 24, "#382a25", colors[action], 2, 5);
+      const name = action === "merge" ? "合成 · " + (card.level + 1) + "级" : labels[action];
+      text(c, name, x, y, 14, "#fff9df");
+    }
+  }
   private commander(c: C, b: Battle, team: Team, wide: boolean) {
     const f = b.flags[team],
       p = project(f, wide);
@@ -535,28 +627,32 @@ export class BattleArt {
     }
     const right = (wide ? f.wideFacing : f.facing) > 0;
     const row = team * 2 + Number(right);
-    ellipse(c, p.x, p.y, 14, 2.8, "#331a144d");
-    c.drawImage(
-      this.sheet,
-      f.frame * 128,
-      1536 + row * 168,
-      128,
-      168,
-      p.x - (right ? 44 : 36) + (right ? 1 : -1) * hipShift[f.frame],
-      p.y - 96,
-      80,
-      108,
-    );
+    const runner = this.runners[team];
+    const [base, expanded] = b.config.patrol[team];
+    const faster = f.mode === "patrol" && expanded < base &&
+      b.boards[team].filter(s => s !== undefined).length > b.config.rules.openCount;
+    const glow = runner.step(c, p, b.time, right, faster);
+    const frame = f.mode === "patrol" ? runner.frame : f.frame;
+    const bob = Math.abs(Math.sin(tau * frame / 19));
+    const dir = right ? 1 : -1;
+    ellipse(c, p.x, p.y, 14 - bob * 3, 3 - bob * 0.75, "#331a144d");
+    c.save();
+    c.translate(p.x, p.y - 1.7 * bob);
+    c.rotate(runner.lean * 0.058 - dir * runner.turn * 0.13);
+    c.scale(1 - runner.turn * 0.13, 1 - runner.turn * 0.055);
+    const x = -(right ? 44 : 36) + dir * hipShift[frame];
+    if (glow) {
+      c.globalAlpha = 0.32 * glow;
+      c.drawImage(this.sheet, frame * 128, 1536 + row * 168, 128, 168, x - dir * 12, -96, 80, 108);
+      c.globalAlpha = 1;
+      c.shadowColor = "#ffb426";
+      c.shadowBlur = 10 * glow;
+    }
+    c.drawImage(this.sheet, frame * 128, 1536 + row * 168, 128, 168, x, -96, 80, 108);
+    c.restore();
   }
-  private target(c: C, p: Point, size: number, hover: boolean) {
-    box(
-      c, p.x - size / 2, p.y - size / 2, size, size,
-      hover ? "#ffdc6166" : "#fef7b52b",
-      hover ? "#ffad0c" : "#cca132",
-      hover ? 4 : 2,
-    );
-  }
-  private tile(c: C, p: Point, slot: Card | null, team: Team, size: number, selected: boolean, fullCharge: number) {
+  private tile(c: C, p: Point, slot: Card | null, team: Team, size: number, selected: boolean,
+    fullCharge: number, visibleCharge = slot?.charge ?? 0, glyphScale = 1) {
     const r = size / 2;
     c.save();
     c.translate(p.x, p.y);
@@ -572,14 +668,14 @@ export class BattleArt {
     );
     if (slot?.kind === shovel) spade(c);
     else if (slot) {
-      if (size === pitch && slot.charge) {
+      if (size === pitch && visibleCharge) {
         const inner = size - 3;
-        const height = inner * Math.min(1, slot.charge / fullCharge);
+        const height = inner * Math.min(1, visibleCharge / fullCharge);
         c.fillStyle = "#c6e9ab";
         c.fillRect(-inner / 2, inner / 2 - height, inner, height);
       }
       ellipse(c, 0, 13, 14, 3, "#130d132b");
-      this.pose(c, slot.kind, team, 0, 0, 1, size === 54 ? 1.51 : 1.39);
+      this.pose(c, slot.kind, team, 0, 0, 1, (size === 54 ? 1.51 : 1.39) * glyphScale);
       text(c, String(slot.level), r - 7, 8 - r, 12, digits[slot.level - 1], 2.2);
       if (size !== pitch && slot.charge) {
         const width = size - 12;
@@ -617,7 +713,8 @@ export class BattleArt {
     const frame = u.attack - spec.windup;
     const impact = u.aim ? Math.max(0, 1 - Math.abs(frame) / 6) : 0;
     const recoil = Math.max(0, (u.hurt - 1.05) / 0.2);
-    const lunge = impact * (u.kind === 1 ? 5 : u.kind === 2 ? 7 : -2.5);
+    const wind = u.aim && frame < 0 ? Math.sin(Math.PI * u.attack / spec.windup) : 0;
+    const lunge = impact * (u.kind === 1 ? 6 : u.kind === 2 ? 7 : -2.5) - wind * (u.kind ? 2 : 4);
     const lift = (u.kind === 1 ? 5 : 1) * impact;
     c.save();
     c.translate(pos.x, pos.y);
@@ -627,9 +724,10 @@ export class BattleArt {
       (dx / d) * lunge + recoil * 3 * (wide ? -u.knockY : u.knockX),
       (dy / d) * lunge + recoil * 3 * (wide ? u.knockX : u.knockY) - lift,
     );
-    c.rotate((dx / d) * impact * 0.17);
-    c.scale(1 + recoil * 0.12, 1 - recoil * 0.15);
-    c.globalAlpha = 1 - recoil * 0.48;
+    const knock = wide ? -u.knockY : u.knockX;
+    c.rotate((dx / d) * (impact * 0.18 - wind * 0.12) + knock * recoil * 0.28);
+    c.scale(1 + recoil * 0.12 + wind * 0.05, 1 - recoil * 0.15 - wind * 0.055);
+    c.globalAlpha = 1 - recoil * 0.35;
     // Align the atlas hit pose with the configured windup, even for a longer swing.
     let cel = 1 + u.walk;
     if (u.attack >= 0) {
@@ -638,8 +736,30 @@ export class BattleArt {
         : spec.atlasWindup + frame * ((spec.atlasFrames - spec.atlasWindup) / Math.max(1, spec.frames - spec.windup));
       cel = 1 + walkFrames + Math.min(spec.atlasFrames - 1, Math.floor(pose));
     }
+    if (u.kind === 2 && impact > 0.65) {
+      c.save();
+      c.globalAlpha = 0.25 * impact;
+      this.pose(c, u.kind, u.team, cel, -dx / d * 6, -dy / d * 6, fieldGlyphs[u.kind].scale);
+      c.restore();
+    }
     this.pose(c, u.kind, u.team, cel, 0, 0, fieldGlyphs[u.kind].scale);
+    if (recoil > 0.5) {
+      c.globalAlpha = (recoil - 0.5) * 1.65;
+      c.globalCompositeOperation = "lighter";
+      this.pose(c, u.kind, u.team, cel, 0, 0, fieldGlyphs[u.kind].scale);
+    }
     c.restore();
+    if (u.kind === 1 && impact > 0.5) {
+      c.save();
+      c.rotate(Math.atan2(dy, dx));
+      c.globalAlpha = impact * 0.8;
+      c.beginPath();
+      c.arc(4, 0, 9 + 5 * impact, -0.94, 0.94);
+      c.strokeStyle = "#ffcc65";
+      c.lineWidth = 2.8;
+      c.stroke();
+      c.restore();
+    }
     if (u.kind === 2 && u.aim && frame >= -2 && frame <= 3) {
       c.save();
       c.rotate(Math.atan2(dy, dx) + (frame - 0.5) * 0.27);
@@ -671,6 +791,11 @@ export class BattleArt {
       c.rotate(wide ? (facing === 1 ? Math.PI : 0) : (facing * Math.PI) / 2);
       const radius = b.config.defense.radius * (1 - (1 - p) ** 3);
       c.globalAlpha *= 0.68;
+      for (let i = 0; i < 25; i++) {
+        const a = (i / 24 - 0.5) * 2.56;
+        const r = radius * (0.79 + (i * 7 % 13) / 48);
+        ellipse(c, Math.cos(a) * r, Math.sin(a) * r, 2.8 * (1 - p), 1.7, e.side ? red : ink);
+      }
       for (let i = 0; i < 3; i++) {
         c.beginPath();
         c.arc(0, 0, radius * (1 - i * 0.11), -1.24 + i * 0.18, 1.24 - i * 0.18);
@@ -678,11 +803,23 @@ export class BattleArt {
         c.lineWidth = (1 - p) * (i === 0 ? 4 : 2);
         c.stroke();
       }
-    } else if (e.style === "draw") {
-      const r = 25;
-      box(c, -r, -r, 2 * r, 2 * r, "#fff6", "#fcbe46", 2);
     } else if (e.style === "hit") {
       impact(c, e, wide);
+      if (e.target && e.target.hp <= 0 && e.time < 0.23 &&
+          b.effects.some(d => d.style === "death" && d.time === e.time && d.x === e.x && d.y === e.y)) {
+        const t = e.time / 0.23;
+        for (let i = -1; i <= 1; i++) {
+          c.save();
+          c.globalAlpha *= 1 - t;
+          c.translate(i * 11 * t, -Math.sin(Math.PI * t) * (9 + i * 3));
+          c.rotate(i * t * 0.9);
+          c.beginPath();
+          c.rect(i * 11 - 5.5, -19, 11, 38);
+          c.clip();
+          this.pose(c, e.target.kind, e.target.team, 0, 0, 0, 1);
+          c.restore();
+        }
+      }
       // Fan out damage labels, skipping a number only when all nine positions are occupied.
       let x = pos.x,
         y = pos.y - 21 - p * 18;
@@ -694,20 +831,16 @@ export class BattleArt {
         text(c, String(e.damage), x - pos.x, y - pos.y, 11, "#ffdc35", 2);
         break;
       }
-    } else if (e.style === "death" || e.style === "dust") {
-      const dust = e.style === "dust";
-      c.globalAlpha *= dust ? 0.48 : 0.66;
-      for (let i = 0; i < 19; i++) {
-        const d = i * (dust ? 1.5 : 1.17) * Math.min(1, p * 4),
-          r = dust ? 7 : 10 / (1 + i * 0.24);
-        ellipse(
-          c,
-          Math.sin(i * 26) * d,
-          Math.cos(i * 26) * d - p * (dust ? 24 : 0),
-          r,
-          r,
-          dust ? "#b77b37" : "#302830",
-        );
+    } else if (e.style === "dust") {
+      earth(c, p);
+    } else if (e.style === "death") {
+      burst(c, clamp(e.time / 0.32), 10, 25, ink, 0.85);
+      c.globalAlpha *= 0.38 * (1 - p);
+      c.rotate(e.x * 0.13);
+      for (let i = 0; i < 11; i++) {
+        const d = i * 1.7 * easeOut(p * 6);
+        const r = 7 / (1 + i * i * 0.06);
+        ellipse(c, Math.sin(i * 26) * d, Math.cos(i * 26) * d, r, r * 0.85, ink);
       }
     } else if (e.style === "level") {
       // Leave the castle health strip between the reserve and the board readable.

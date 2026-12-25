@@ -1,4 +1,5 @@
 import type { Battle } from "./Battle";
+import { dealInterval, Drop, travel } from "./CardMotion";
 
 // Offset and unpitched duration in the single, local mono effects sheet.
 const clips = {
@@ -98,18 +99,24 @@ export class BattleSound {
 
   lift() { this.play("paper", 0.24, 1.42); }
   cancel() { this.play("wood", 0.19, 0.76); }
-  recruit() {
-    this.play("paper", 0.35);
-    this.play("wood", 0.32, 1.22, 0.08);
+  recruit(count: number) {
+    this.play("paper", 0.30);
+    this.play("wood", 0.24, 1.12, 0.06);
+    for (let i = 0; i < count; i++) {
+      this.play("paper", 0.11, 1.45, i * dealInterval, 0.55);
+      this.play("wood", 0.18, 1 + i * 0.11, travel.draw + i * dealInterval, 0.7);
+    }
   }
-  drop(action: string, level: number, max: number) {
-    if (action === "dig") this.play("grit", 0.38, 1.23);
+  drop(action: Drop, level: number, max: number) {
+    if (action === "dig") this.play("grit", 0.38, 1.23, travel.dig);
     else if (action === "merge") {
       this.play("swing", 0.23, 1.48);
-      this.play("wood", 0.46, 0.84, 0.07);
-      this.play("bell", 0.2 + level * 0.035, 0.7 + 0.09 * level, 0.09);
-      if (level === max) this.play("bash", 0.22, 0.74, 0.08);
-    } else this.play("wood", 0.45, action === "store" ? 1.38 : 1);
+      this.play("wood", 0.46, 0.84, travel.merge);
+      this.play("bell", 0.2 + level * 0.035, 0.7 + 0.09 * level, 0.18);
+      if (level === max) this.play("bash", 0.22, 0.74, 0.18);
+      if (!this.muted && window.matchMedia("(pointer: coarse)").matches && navigator.vibrate)
+        navigator.vibrate(level === max ? [14, 28, 22] : 10);
+    } else this.play("wood", 0.45, action === "store" ? 1.38 : 1, travel[action]);
   }
 
   observe(b: Battle) {
