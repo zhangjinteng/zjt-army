@@ -6,10 +6,8 @@ import {
   Team,
   Unit,
   center,
-  counterRadius,
+  handPitch,
   handCenter,
-  fullCharge,
-  health,
   openable,
   pitch,
   shovel,
@@ -38,7 +36,10 @@ function project(p: Point, wide: boolean) {
   return wide ? { x: 869 - p.y, y: 37 + p.x } : p;
 }
 export const campAt = (team: Team, i: number, wide: boolean) => project(center(team, i), wide);
-export const slotAt = (i: number, wide: boolean) => (wide ? { x: 292 + i * 58, y: 514 } : handCenter(i));
+export function slotAt(i: number, wide: boolean, count: number) {
+  const p = handCenter(i, count);
+  return wide ? { x: p.x + 192, y: 514 } : p;
+}
 export interface Selection {
   key: number;
   pos?: Point;
@@ -226,9 +227,11 @@ export class BattleArt {
     c.translate(w / 2 - (wide ? 450 : 216) * z, h / 2 - (wide ? 285 : 480) * z);
     c.scale(z, z);
     c.lineJoin = c.lineCap = "round";
+    const { health, fullCharge, handSize } = b.config.rules;
+    const handWidth = handPitch(handSize) - 4;
     const selection = sel ? b.source(sel.key) : null;
     if (selection?.kind === shovel)
-      for (let i = 0; i < 28; i++) {
+      for (let i = 0; i < b.boards[0].length; i++) {
         const { x, y } = campAt(0, i, wide);
         if (b.boards[0][i] === undefined)
           box(c, x - 23, y - 23, 46, 46, openable(b.boards[0], i) ? "#e2ce6799" : "#fff1", "#7b705861", 1, 0);
@@ -254,16 +257,16 @@ export class BattleArt {
       cells.forEach((slot, i) => {
         if (slot === undefined) return;
         const p = campAt(team, i, wide);
-        this.tile(c, p, slot, team, pitch, sel?.key === i + 5 && !team);
+        this.tile(c, p, slot, team, pitch, sel?.key === i + handSize && !team, fullCharge);
       });
       if (!team && sel) {
-        for (let i = 0; i < 28; i++)
+        for (let i = 0; i < b.boards[0].length; i++)
           if (b.legal(sel.key, i)) {
-            this.target(c, campAt(0, i, wide), 44, sel.hover === i + 5);
+            this.target(c, campAt(0, i, wide), 44, sel.hover === i + handSize);
           }
       }
     }
-    for (const fx of b.effects) if (fx.style === "death" || fx.style === "rally") this.effect(c, fx, wide);
+    for (const fx of b.effects) if (fx.style === "death" || fx.style === "rally") this.effect(c, fx, wide, b);
     // Paint all ground shadows first so a nearby soldier never darkens another's strokes.
     for (const u of b.units) {
       const p = project(u, wide);
@@ -336,7 +339,7 @@ export class BattleArt {
     const labels: Point[] = [];
     for (const fx of b.effects)
       if (fx.handSlot === undefined && fx.style !== "death" && fx.style !== "rally")
-        this.effect(c, fx, wide, labels);
+        this.effect(c, fx, wide, b, labels);
     for (let kind = 0; kind < 3; kind++) {
       const y = (wide ? 210 : 648) + kind * (wide ? 44 : 35);
       this.pose(c, kind, 0, 0, wide ? 42 : 14, y, wide ? 1.1 : 0.88);
@@ -351,11 +354,11 @@ export class BattleArt {
       );
     }
     b.hand.forEach((card, i) => {
-      const p = slotAt(i, wide);
-      this.tile(c, p, card, 0, 54, sel?.key === i);
-      if (sel && b.canMergeHand(sel.key, i)) this.target(c, p, 52, sel.hover === i);
+      const p = slotAt(i, wide, handSize);
+      this.tile(c, p, card, 0, handWidth, sel?.key === i, fullCharge);
+      if (sel && b.canMergeHand(sel.key, i)) this.target(c, p, handWidth - 2, sel.hover === i);
     });
-    for (const fx of b.effects) if (fx.handSlot !== undefined) this.effect(c, fx, wide);
+    for (const fx of b.effects) if (fx.handSlot !== undefined) this.effect(c, fx, wide, b);
     c.save();
     if (wide) c.translate(192, -283);
     bun(c, 43, 791, 1);
@@ -371,8 +374,9 @@ export class BattleArt {
     bun(c, 205, 868, 0.45);
     text(c, String(b.cost), 226, 869, 16, b.buns < b.cost ? "#ff3835" : "#fff7c2", 2.7);
     c.restore();
-    if (!sel && b.active && !b.armies[0].spent && b.hand.every(Boolean)) {
-      const start = slotAt(2, wide),
+    if (!sel && b.active && !b.armies[0].spent && b.hand.every(Boolean) && b.hand.some(card => card?.kind !== shovel)) {
+      const suggested = b.hand[2] && b.hand[2].kind !== shovel ? 2 : b.hand.findIndex(card => card?.kind !== shovel);
+      const start = slotAt(suggested, wide, handSize),
         end = campAt(0, 9, wide);
       const p = (clock % 2.6) / 2.6;
       const t = Math.min(1, Math.max(0, (p - 0.15) / 0.64));
@@ -393,7 +397,7 @@ export class BattleArt {
       c.save();
       c.shadowColor = "#51290966";
       c.shadowBlur = 6;
-      this.tile(c, sel.pos, selection, 0, 52, true);
+      this.tile(c, sel.pos, selection, 0, handWidth - 2, true, fullCharge);
       c.restore();
     }
     c.restore();
@@ -440,7 +444,7 @@ export class BattleArt {
       hover ? 4 : 2,
     );
   }
-  private tile(c: C, p: Point, slot: Card | null, team: Team, size: number, selected: boolean) {
+  private tile(c: C, p: Point, slot: Card | null, team: Team, size: number, selected: boolean, fullCharge: number) {
     const r = size / 2;
     c.save();
     c.translate(p.x, p.y);
@@ -450,8 +454,8 @@ export class BattleArt {
       -r + 0.6,
       size - 1.2,
       size - 1.2,
-      slot ? (size === pitch ? "#fffdf8" : levels[slot.level - 1]) : size === 54 ? "#fffdf8" : "#e6e4e5",
-      size === 54 ? "#57453e" : "#bfb5b6",
+      slot ? (size === pitch ? "#fffdf8" : levels[slot.level - 1]) : size !== pitch ? "#fffdf8" : "#e6e4e5",
+      size !== pitch ? "#57453e" : "#bfb5b6",
       1.4,
     );
     if (slot?.kind === shovel) spade(c);
@@ -465,7 +469,7 @@ export class BattleArt {
       ellipse(c, 0, 13, 14, 3, "#130d132b");
       this.pose(c, slot.kind, team, 0, 0, 1, size === 54 ? 1.51 : 1.39);
       text(c, String(slot.level), r - 7, 8 - r, 12, digits[slot.level - 1], 2.2);
-    } else if (size !== 54) {
+    } else if (size === pitch) {
       path(c, "", "#a09fa3", 5, -10, 0, 10, 0);
       path(c, "", "#a09fa3", 5, 0, -10, 0, 10);
     }
@@ -508,7 +512,14 @@ export class BattleArt {
     c.rotate((dx / d) * impact * 0.17);
     c.scale(1 + recoil * 0.12, 1 - recoil * 0.15);
     c.globalAlpha = 1 - recoil * 0.48;
-    const cel = u.attack >= 0 ? 1 + walkFrames + Math.floor(u.attack) : 1 + u.walk;
+    // Align the atlas hit pose with the configured windup, even for a longer swing.
+    let cel = 1 + u.walk;
+    if (u.attack >= 0) {
+      const pose = frame < 0
+        ? u.attack * (spec.atlasWindup / spec.windup)
+        : spec.atlasWindup + frame * ((spec.atlasFrames - spec.atlasWindup) / Math.max(1, spec.frames - spec.windup));
+      cel = 1 + walkFrames + Math.min(spec.atlasFrames - 1, Math.floor(pose));
+    }
     this.pose(c, u.kind, u.team, cel, 0, 0, fieldGlyphs[u.kind].scale);
     c.restore();
     if (u.kind === 2 && u.aim && frame >= -2 && frame <= 3) {
@@ -529,16 +540,16 @@ export class BattleArt {
     }
     c.restore();
   }
-  private effect(c: C, e: FX, wide: boolean, labels?: Point[]) {
+  private effect(c: C, e: FX, wide: boolean, b: Battle, labels?: Point[]) {
     const p = e.time / e.life;
     c.save();
-    const pos = e.handSlot === undefined ? project(e, wide) : slotAt(e.handSlot, wide);
+    const pos = e.handSlot === undefined ? project(e, wide) : slotAt(e.handSlot, wide, b.hand.length);
     c.translate(pos.x, pos.y);
     c.globalAlpha = Math.min(1, (1 - p) * 2);
     if (e.style === "rally") {
       const facing = e.side ? 1 : -1;
       c.rotate(wide ? (facing === 1 ? Math.PI : 0) : (facing * Math.PI) / 2);
-      const radius = counterRadius * (1 - (1 - p) ** 3);
+      const radius = b.config.defense.radius * (1 - (1 - p) ** 3);
       c.globalAlpha *= 0.68;
       for (let i = 0; i < 3; i++) {
         c.beginPath();

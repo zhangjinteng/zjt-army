@@ -7,7 +7,7 @@ const { outputFiles } = await build({
   write: false,
   format: "esm",
 });
-const { Battle, parseBattleConfig, step, duration, health, center, fullCharge } = await import(
+const { Battle, parseBattleConfig, step, center } = await import(
   "data:text/javascript;base64," + Buffer.from(outputFiles[0].contents).toString("base64")
 );
 const liveTypes = parseBattleConfig(JSON.parse(readFileSync("web/battle-config.json", "utf8")));
@@ -19,6 +19,7 @@ if (process.argv.includes("--check-config")) {
 // Reference timings and hit counts must remain reproducible as the live JSON changes.
 const config = JSON.parse(readFileSync("tools/fixtures/original-balance.json", "utf8"));
 const types = parseBattleConfig(config);
+const { duration, health, fullCharge } = types.rules;
 // Combining reserve cards frees only the source slot and does not deploy or spend.
 const reserve = new Battle(types);
 assert.ok(reserve.mergeHand(0, 1));
@@ -93,11 +94,11 @@ function soldier(game, team, kind, x, y) {
   return u;
 }
 // Measure real hit intervals, including the bow's arrow flight and skipped animation frames.
-for (const [kind, spec] of types.entries()) {
+for (const [kind, spec] of types.troops.entries()) {
   const settings = structuredClone(config);
   const row = settings[spec.name + "兵"];
   delete row.攻击速度;
-  assert.equal(parseBattleConfig(settings)[kind].attackSpeed, 1);
+  assert.equal(parseBattleConfig(settings).troops[kind].attackSpeed[0], 1);
   row.攻击速度 = 0;
   assert.throws(() => parseBattleConfig(settings), /攻击速度/);
   for (const rate of [0.5, 1, 1.5, 2, 2.5]) {
@@ -123,15 +124,87 @@ for (const [kind, spec] of types.entries()) {
   }
 }
 
+// Exercise overrides independently of the release balance.
+{
+  const variant = structuredClone(config);
+  variant.战斗规则 = {
+    城池血量: 320, 对战时长: 3, 最高等级: 2, 战场格子数量: 10, 初始开放地块数量: 3,
+    手牌数量: 6, 产兵所需进度: 400, 攻城最低伤害: 7,
+  };
+  variant.经济系统 = {
+    初始包子: 4, 每秒获得包子: 3, 首次招兵费用: 3, 招兵费用增量: 2, 招兵费用上限: 4,
+    初始手牌: [], 敌方初始手牌: ["刀兵"], 招兵模式: "独立抽取",
+    兵种出现权重: { 弓兵: 0, 盾兵: 1, 刀兵: 0 }, 铲子出现概率: 0,
+    高等级兵种出现概率: 100, 高等级兵种等级: 3,
+  };
+  variant.电脑AI = { 首次行动时间: 0.5, 行动间隔: 1, 开局布阵: [{ 手牌序号: 1, 地块序号: 3 }] };
+  variant.帅旗巡营 = { 玩家初始每格帧数: 4, 玩家扩建每格帧数: 3 };
+  variant.城防反击 = { 反击范围: 40, 击退时间: 0.8, 冷却时间: 12, 敌人最低攻击等待时间: 2 };
+  variant.盾兵.每次巡营产兵进度 = Array(5).fill(200);
+  variant.盾兵.出生攻击等待 = 0.7;
+  const game = new Battle(parseBattleConfig(variant));
+  assert.deepEqual(game.hp, [320, 320]);
+  assert.equal(game.boards[0].length, 10);
+  assert.equal(game.boards[0].filter(c => c === null).length, 3);
+  assert.equal(game.hand.length, 6);
+  assert.equal(game.recruit(), "");
+  assert.equal(game.cost, 4);
+  assert.ok(game.hand.every(c => c.kind === 1 && c.level === 2));
+  assert.ok(!game.mergeHand(0, 1));
+  assert.ok(game.place(5, 2));
+  assert.ok(game.place(6 + 2, 9));
+  game.visit(0, 9);
+  assert.equal(game.flights.length, 0);
+  game.visit(0, 9);
+  assert.equal(game.flights[0].squad[0].wait, 0.7);
+  for (let t = 0; t < 14; t++) game.tick();
+  assert.equal(game.boards[1][2], null);
+  game.tick();
+  assert.equal(game.boards[1][2].kind, 2);
+  assert.equal(game.aiAt, 1.5);
+  for (let t = 15; t < 30; t++) game.tick();
+  assert.equal(game.buns, 4);
+  for (let t = 30; t < 90; t++) game.tick();
+  assert.equal(game.phase, "draw");
+  const siege = new Battle(game.config);
+  const enemy = soldier(siege, 1, 2, center(0, 9).x, center(0, 9).y - 36);
+  for (let t = 0; t < 12; t++) siege.tick();
+  assert.equal(siege.hp[0], 313);
+  const distant = soldier(siege, 1, 2, enemy.x + 50, enemy.y);
+  siege.counter(0, enemy);
+  assert.equal(enemy.repel, 0.8);
+  assert.equal(enemy.wait, 2);
+  assert.equal(distant.repel, 0);
+  assert.equal(siege.nextCounter[0], siege.time + 12);
+  const flag = siege.flags[0];
+  for (let t = 1; t < 400 && flag.mode !== "patrol"; t++) flag.tick(siege.boards[0], t);
+  assert.equal(flag.progress, 0.25);
+  siege.boards[0][4] = null;
+  flag.tick(siege.boards[0], 401);
+  assert.equal(flag.progress, 0.25 + 1 / 3);
+  variant.经济系统.铲子出现概率 = 100;
+  const draw = new Battle(parseBattleConfig(variant));
+  draw.recruit();
+  assert.equal(draw.hand[5].kind, 3);
+  variant.经济系统.铲子出现概率 = 101;
+  assert.throws(() => parseBattleConfig(variant), /铲子出现概率/);
+  variant.经济系统.兵种出现权重.盾兵 = 0;
+  assert.throws(() => parseBattleConfig(variant), /权重/);
+  variant.战斗规则.手牌数量 = 7;
+  assert.throws(() => parseBattleConfig(variant), /手牌数量/);
+}
+
 const custom = structuredClone(config);
-custom.弓兵.攻击距离 = 220;
-custom.弓兵.移动速度 = 40;
+custom.弓兵.攻击距离 = [100, 120, 140, 160, 220];
+custom.弓兵.移动速度 = [10, 20, 25, 30, 40];
+custom.弓兵.攻击速度 = [1, 1, 1, 1, 1, 1.6];
 custom.弓兵.每次巡营产兵进度[4] = 150;
 custom.弓兵.每批产兵数量[4] = 7;
 custom.弓兵.血量[4] = 83;
 custom.弓兵.攻击力[4] = 80;
 custom.弓兵.对目标减伤百分比.盾兵 = 25;
 const tuned = parseBattleConfig(custom);
+assert.equal(tuned.troops[0].attackSpeed[5], 1.6);
 const campTest = new Battle(tuned);
 campTest.boards[0][2] = { kind: 0, level: 5, wave: 0, charge: 0 };
 campTest.visit(0, 2);
@@ -149,20 +222,20 @@ assert.ok(Math.abs(500 - archer.y - 40 * 1.03 * step) < 1e-6);
 const shield = soldier(duelTest, 1, 1, 216, 300);
 for (let t = 0; t < 50; t++) duelTest.tick();
 assert.equal(archer.aim, shield);
-assert.equal(shield.hp, tuned[1].hp[0] - 60);
+assert.equal(shield.hp, tuned.troops[1].hp[0] - 60);
 custom.弓兵.对目标减伤百分比.盾兵 = 101;
 assert.throws(() => parseBattleConfig(custom), /弓兵 对 盾兵/);
 custom.弓兵.对目标减伤百分比.盾兵 = 0;
 custom.刀兵.血量.pop();
-assert.equal(parseBattleConfig(custom)[2].hp[5], custom.刀兵.血量[4]);
+assert.equal(parseBattleConfig(custom).troops[2].hp[5], custom.刀兵.血量[4]);
 custom.刀兵.血量.pop();
 assert.throws(() => parseBattleConfig(custom), /刀兵.血量/);
 
 // Check the first landed hit for every matchup, including arrow travel and rounding.
 for (const team of [0, 1]) {
   for (let level = 1; level <= 6; level++) {
-    for (const [attack, spec] of types.entries()) {
-      for (const [defend, target] of types.entries()) {
+    for (const [attack, spec] of types.troops.entries()) {
+      for (const [defend, target] of types.troops.entries()) {
         const game = field();
         soldier(game, team, attack, 216, 420).level = level;
         const victim = soldier(game, 1 - team, defend, 216, team ? 440 : 400);
@@ -314,7 +387,7 @@ assert.deepEqual(
   [7, 7, 7],
   "separate impacts with shield reduction",
 );
-assert.equal(defender.hp, types[1].hp[0] - 21);
+assert.equal(defender.hp, types.troops[1].hp[0] - 21);
 assert.ok(defender.hurt > 0 && defender.knockY < 0);
 
 const split = field();
@@ -333,7 +406,7 @@ for (const team of [0, 1]) {
       assert.equal(unit.walk, i % 12);
     }
     const travelled = (unit.y - 420) * (team ? 1 : -1);
-    assert.ok(Math.abs(travelled - types[kind].speed * 1.03 * 24 * step) < 1e-6);
+    assert.ok(Math.abs(travelled - types.troops[kind].speed[0] * 1.03 * 24 * step) < 1e-6);
   }
 }
 
@@ -430,7 +503,7 @@ for (const team of [0, 1]) {
   assert.ok(capped.place(1, 9, team));
   const corner = capped.boards[team][0], front = capped.boards[team][9];
   corner.charge = front.charge = fullCharge - 10;
-  capped.counts[team][0] = types[0].cap - 1;
+  capped.counts[team][0] = types.troops[0].cap - 1;
   const queue = [0, 9];
   capped.flags[team].tick = () => queue.shift();
   capped.tick();
@@ -439,7 +512,7 @@ for (const team of [0, 1]) {
   assert.equal(capped.flights[0].squad.length, 1);
   assert.equal(front.charge, fullCharge + 90);
   for (let n = 0; n < 20; n++) capped.tick();
-  assert.equal(capped.counts[team][0], types[0].cap);
+  assert.equal(capped.counts[team][0], types.troops[0].cap);
   capped.counts[team][0] -= 2;
   capped.tick();
   assert.equal(front.wave, 0);
@@ -611,10 +684,10 @@ function simulate(roster) {
     const deploy = strategy !== "idle";
     const period = strategy === "patrol" ? 30 : 15;
     const game = new Battle(roster);
-    for (let t = 0; t < duration / step && game.active; t++) {
+    for (let t = 0; t < roster.rules.duration / step && game.active; t++) {
       if (deploy && t % period === 0 && t >= period) {
         if (game.buns >= game.cost) game.recruit();
-        for (let k = 0; k < 5; k++) {
+        for (let k = 0; k < game.hand.length; k++) {
           const grid = game.boards[0];
           const merge = grid.findIndex((v, i) => v && game.legal(k, i));
           const i = merge >= 0 ? merge : grid.findIndex((_, i) => game.legal(k, i));
@@ -625,9 +698,9 @@ function simulate(roster) {
           // onto the next step. All moves go through normal player commands.
           const grid = game.boards[0];
           grid.forEach((camp, i) => {
-            if (!camp || camp.level === 6) return;
+            if (!camp || camp.level === roster.rules.maxLevel) return;
             const j = grid.findIndex((c, j) => i !== j && c?.kind === camp.kind && c.level === camp.level);
-            if (j >= 0) assert.ok(game.place(j + 5, i));
+            if (j >= 0) assert.ok(game.place(j + game.hand.length, i));
           });
           const f = game.flags[0];
           if (f.mode !== "intro") {
@@ -636,7 +709,7 @@ function simulate(roster) {
               ? c.level * 10 - [1, 2, 0].indexOf(c.kind) - game.counts[0][c.kind] * 3
               : -Infinity);
             const best = scores.indexOf(Math.max(...scores));
-            if (scores[best] > scores[next]) assert.ok(game.place(best + 5, next));
+            if (scores[best] > scores[next]) assert.ok(game.place(best + game.hand.length, next));
           }
         }
       }
@@ -646,7 +719,7 @@ function simulate(roster) {
           for (let kind = 0; kind < 3; kind++) {
             const n = game.units.filter((u) => u.kind === kind && u.team === team).length;
             assert.equal(n, game.counts[team][kind]);
-            assert.ok(n <= roster[kind].cap);
+            assert.ok(n <= roster.troops[kind].cap);
           }
     }
     assert.ok(game.hp.every(Number.isFinite) && !game.active);

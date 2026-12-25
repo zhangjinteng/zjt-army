@@ -1,21 +1,21 @@
-import { Battle, BattleConfig, parseBattleConfig, Point, shovel, pitch, duration, step, maxRecruitCost } from "./Battle";
+import { Battle, BattleConfig, parseBattleConfig, Point, shovel, pitch, step, handPitch } from "./Battle";
 import { BattleArt, Selection, layout, campAt, slotAt } from "./BattleArt";
 
 function el(id: string) {
   return document.getElementById(id)!;
 }
-const format = (t: number) => [Math.floor(t / 60), t % 60].map((n) => ("0" + n).slice(-2)).join(":");
+const format = (t: number) => [Math.floor(t / 60), t % 60].map((n) => String(n).padStart(2, "0")).join(":");
 function inside(p: Point, q: Point, half: number) {
   return Math.abs(p.x - q.x) <= half && Math.abs(p.y - q.y) <= half;
 }
-function tileAt(p: Point, wide: boolean) {
-  for (let i = 0; i < 28; i++) if (inside(p, campAt(0, i, wide), pitch / 2)) return i;
+function tileAt(p: Point, wide: boolean, cells: number) {
+  for (let i = 0; i < cells; i++) if (inside(p, campAt(0, i, wide), pitch / 2)) return i;
   return -1;
 }
-function sourceAt(p: Point, wide: boolean) {
-  for (let i = 0; i < 5; i++) if (inside(p, slotAt(i, wide), 28)) return i;
-  const dest = tileAt(p, wide);
-  return dest < 0 ? -1 : dest + 5;
+function sourceAt(p: Point, wide: boolean, rules: BattleConfig["rules"]) {
+  for (let i = 0; i < rules.handSize; i++) if (inside(p, slotAt(i, wide, rules.handSize), handPitch(rules.handSize) / 2 - 1)) return i;
+  const dest = tileAt(p, wide, rules.cells);
+  return dest < 0 ? -1 : dest + rules.handSize;
 }
 async function loadConfig() {
   const controller = new AbortController();
@@ -49,6 +49,8 @@ export function launchBattle(canvas: HTMLCanvasElement, upload: () => void) {
 }
 
 function startBattle(canvas: HTMLCanvasElement, upload: () => void, art: BattleArt, types: BattleConfig) {
+  const { rules, economy } = types;
+  const { duration, handSize } = rules;
   const c = canvas.getContext("2d")!;
   const modal = document.querySelector("dialog")!,
     timer = document.querySelector("time")!,
@@ -107,7 +109,7 @@ function startBattle(canvas: HTMLCanvasElement, upload: () => void, art: BattleA
             ? "城池失守"
             : "平分秋色";
     el("detail").textContent = help
-      ? `拖动底部兵牌到我方加号格，也可以依次点选。扛旗小人每次走到兵营，绿色进度涨一格，蓄满出兵。\n手牌和营地内都能合并同字同级兵牌，最高 6 级。铲子开垦相邻土地，营地内可以换位。\n入场即计时，初始有 1 个包子，每秒增加 1 个。招兵只补空位，首次消耗 8 个，之后每次加 4，最高 ${maxRecruitCost} 个。\n攻破敌营即胜，时间到比较城防。`
+      ? `拖动底部兵牌到我方加号格，也可以依次点选。扛旗小人每次走到兵营，绿色进度涨一格，蓄满出兵。\n手牌和营地内都能合并同字同级兵牌，最高 ${rules.maxLevel} 级。铲子开垦相邻土地，营地内可以换位。\n入场即计时，初始有 ${economy.initial} 个包子，每秒增加 ${economy.income} 个。招兵只补空位，首次消耗 ${economy.cost} 个，之后每次加 ${economy.increment}，最高 ${economy.maxCost} 个。\n攻破敌营即胜，时间到比较城防。`
       : "战时 " +
         format(Math.floor(b.time)) +
         "　歼敌 " +
@@ -158,13 +160,13 @@ function startBattle(canvas: HTMLCanvasElement, upload: () => void, art: BattleA
       clear();
       return;
     }
-    if (key < 5) {
+    if (key < handSize) {
       if (b.mergeHand(sel.key, key)) toast("");
-      else if (sel.key < 5 && b.hand[key]) toast("需要同兵种、同等级且未满级的兵牌");
+      else if (sel.key < handSize && b.hand[key]) toast("需要同兵种、同等级且未满级的兵牌");
       clear();
       return;
     }
-    const i = key - 5;
+    const i = key - handSize;
     if (b.place(sel.key, i)) {
       toast("");
       clear();
@@ -184,8 +186,8 @@ function startBattle(canvas: HTMLCanvasElement, upload: () => void, art: BattleA
   surface.onpointerdown = (e) => {
     if (!b.active || !e.isPrimary || e.button !== 0 || modal.open) return;
     const p = point(e),
-      key = sourceAt(p, wide);
-    if (sel && sel.key !== key && (key >= 5 || b.canMergeHand(sel.key, key))) {
+      key = sourceAt(p, wide, rules);
+    if (sel && sel.key !== key && (key >= handSize || b.canMergeHand(sel.key, key))) {
       drop(key);
       return;
     }
@@ -202,9 +204,9 @@ function startBattle(canvas: HTMLCanvasElement, upload: () => void, art: BattleA
   };
   surface.onpointermove = (e) => {
     const p = point(e),
-      key = sourceAt(p, wide);
+      key = sourceAt(p, wide, rules);
     surface.style.cursor =
-      sel && (key >= 5 ? b.legal(sel.key, key - 5) : b.canMergeHand(sel.key, key))
+      sel && (key >= handSize ? b.legal(sel.key, key - handSize) : b.canMergeHand(sel.key, key))
         ? "pointer"
         : key >= 0 && b.source(key)
           ? "grab"
@@ -217,7 +219,7 @@ function startBattle(canvas: HTMLCanvasElement, upload: () => void, art: BattleA
   };
   surface.onpointerup = (e) => {
     if (pointer !== e.pointerId || !sel) return;
-    const key = sourceAt(point(e), wide);
+    const key = sourceAt(point(e), wide, rules);
     down = undefined;
     pointer = -1;
     if (sel.pos) drop(key);
@@ -236,7 +238,7 @@ function startBattle(canvas: HTMLCanvasElement, upload: () => void, art: BattleA
         e.preventDefault();
         el("recruit").click();
       }
-      if (/^[1-5]$/.test(e.key)) {
+      if (/^[1-6]$/.test(e.key) && Number(e.key) <= handSize) {
         const key = Number(e.key) - 1;
         if (sel && b.canMergeHand(sel.key, key)) drop(key);
         else if (b.hand[key]) {
