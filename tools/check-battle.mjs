@@ -9,6 +9,45 @@ const { outputFiles } = await build({
 const { Battle, types, step, duration, health, center, fullCharge } = await import(
   "data:text/javascript;base64," + Buffer.from(outputFiles[0].contents).toString("base64")
 );
+// Combining reserve cards frees only the source slot and does not deploy or spend.
+const reserve = new Battle();
+assert.ok(reserve.mergeHand(0, 1));
+assert.ok(reserve.mergeHand(3, 2));
+assert.deepEqual(reserve.hand.map(c => c && [c.kind, c.level]), [null, [0, 2], [1, 2], null, [3, 1]]);
+assert.equal(reserve.buns, 1);
+assert.equal(reserve.cost, 8);
+assert.ok(!reserve.boards[0].some(Boolean));
+assert.equal(reserve.units.length, 0);
+assert.deepEqual(reserve.effects.map(e => [e.style, e.handSlot, e.damage]), [["level", 1, 2], ["level", 2, 2]]);
+reserve.time = 7;
+assert.equal(reserve.recruit(), "");
+assert.ok(reserve.mergeHand(0, 3));
+assert.equal(reserve.hand[3].kind, 2);
+for (const i of [1, 2, 3]) {
+  assert.ok(reserve.place(i, i + 8));
+  assert.equal(reserve.boards[0][i + 8].level, 2);
+}
+assert.ok(reserve.place(4, 3));
+
+const pair = new Battle();
+for (const [from, to] of [[0, 0], [1, 2], [0, 4], [4, 0], [0, 5], [-1, 1]]) {
+  assert.equal(pair.mergeHand(from, to), false);
+}
+for (let level = 1; level < 6; level++) {
+  pair.hand[0] = { ...pair.hand[1] };
+  assert.ok(pair.mergeHand(0, 1));
+  assert.equal(pair.hand[1].level, level + 1);
+  assert.equal(pair.mergeHand(0, 1), false);
+  pair.hand[0] = { ...pair.hand[1], level };
+  assert.equal(pair.mergeHand(0, 1), false);
+  assert.equal(pair.hand[0].level, level);
+}
+pair.hand[0].level = 6;
+assert.equal(pair.mergeHand(0, 1), false);
+pair.phase = "loss";
+assert.equal(pair.mergeHand(2, 3), false);
+assert.ok(pair.hand.every(Boolean));
+
 // Reproduce a narrow lane and a single durable defender without AI or new waves.
 function field() {
   const game = new Battle();

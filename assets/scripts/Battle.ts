@@ -44,6 +44,7 @@ export type FX = Point & {
   life: number;
   damage: number;
   side?: Team;
+  handSlot?: number;
 };
 export type Shot = Point & { team: Team; to: Unit | Point; time: number; life: number; damage: number };
 export const center = (team: Team, i: number) => ({
@@ -52,6 +53,8 @@ export const center = (team: Team, i: number) => ({
 });
 export const handCenter = (i: number) => ({ x: 100 + 58 * i, y: 797 });
 const card = (kind: number, level = 1): Card => ({ kind, level, wave: 0, charge: 0 });
+const canMerge = (a: Cell, b: Cell) =>
+  !!a && !!b && a.kind !== shovel && a.kind === b.kind && a.level === b.level && a.level < 6;
 const initialCamp = [2, 4, 9, 10, 11];
 const board = () =>
   Array.from({ length: 28 }, (_, i): Cell => (initialCamp.indexOf(i) >= 0 ? null : undefined));
@@ -263,11 +266,29 @@ export class Battle {
     a.cost = Math.min(maxRecruitCost, a.cost + 4);
     slots.forEach((i, j) => {
       a.hand[i] = card(needLand && j === slots.length - 1 ? shovel : pick[j % 4]);
-      if (!team) this.fx(handCenter(i), "draw", 0.36);
+      if (!team) this.handEffect(i, "draw");
     });
     return "";
   }
-  // Hand and board actions go through the same validation for both commanders.
+  private handEffect(handSlot: number, style: "draw" | "level") {
+    const { x, y } = handCenter(handSlot);
+    this.effects.push({
+      x, y, handSlot, style,
+      time: 0,
+      life: style === "level" ? 0.78 : 0.36,
+      damage: this.hand[handSlot]!.level,
+    });
+  }
+  canMergeHand(from: number, to: number) {
+    return this.active && from !== to && canMerge(this.hand[from], this.hand[to]);
+  }
+  mergeHand(from: number, to: number) {
+    if (!this.canMergeHand(from, to)) return false;
+    this.hand[from] = null;
+    this.hand[to]!.level++;
+    this.handEffect(to, "level");
+    return true;
+  }
   source(key: number, team: Team = 0) {
     return key < 5 ? this.armies[team].hand[key] : this.boards[team][key - 5];
   }
@@ -278,17 +299,14 @@ export class Battle {
       return false;
     if (c.kind === shovel) return openable(cells, i);
     const dest = cells[i];
-    return (
-      dest !== undefined &&
-      (!dest || key >= 5 || (dest.kind === c.kind && dest.level === c.level && dest.level < 6))
-    );
+    return dest !== undefined && (!dest || key >= 5 || canMerge(c, dest));
   }
   place(key: number, i: number, team: Team = 0) {
     if (!this.legal(key, i, team)) return false;
     const cells = this.boards[team],
       c = this.source(key, team)!,
       dest = cells[i];
-    const merge = dest && dest.kind === c.kind && dest.level === c.level && dest.level < 6;
+    const merge = canMerge(c, dest);
     if (key < 5) this.armies[team].hand[key] = null;
     else cells[key - 5] = merge ? null : dest;
     let style: FX["style"] = "deploy";

@@ -261,17 +261,7 @@ export class BattleArt {
       if (!team && sel) {
         for (let i = 0; i < 28; i++)
           if (b.legal(sel.key, i)) {
-            const { x, y } = campAt(0, i, wide);
-            box(
-              c,
-              x - 22,
-              y - 22,
-              44,
-              44,
-              sel.hover === i ? "#ffdc6166" : "#fef7b52b",
-              sel.hover === i ? "#ffad0c" : "#cca132",
-              sel.hover === i ? 4 : 2,
-            );
+            this.target(c, campAt(0, i, wide), 44, sel.hover === i + 5);
           }
       }
     }
@@ -347,7 +337,8 @@ export class BattleArt {
     }
     const labels: Point[] = [];
     for (const fx of b.effects)
-      if (fx.style !== "death" && fx.style !== "rally") this.effect(c, fx, wide, labels);
+      if (fx.handSlot === undefined && fx.style !== "death" && fx.style !== "rally")
+        this.effect(c, fx, wide, labels);
     for (let kind = 0; kind < 3; kind++) {
       const y = (wide ? 210 : 648) + kind * (wide ? 44 : 35);
       this.pose(c, kind, 0, 0, wide ? 42 : 14, y, wide ? 1.1 : 0.88);
@@ -361,7 +352,12 @@ export class BattleArt {
         2,
       );
     }
-    b.hand.forEach((card, i) => this.tile(c, slotAt(i, wide), card, 0, 54, sel?.key === i));
+    b.hand.forEach((card, i) => {
+      const p = slotAt(i, wide);
+      this.tile(c, p, card, 0, 54, sel?.key === i);
+      if (sel && b.canMergeHand(sel.key, i)) this.target(c, p, 52, sel.hover === i);
+    });
+    for (const fx of b.effects) if (fx.handSlot !== undefined) this.effect(c, fx, wide);
     c.save();
     if (wide) c.translate(192, -283);
     bun(c, 43, 791, 1);
@@ -436,6 +432,14 @@ export class BattleArt {
       p.y - 96,
       80,
       108,
+    );
+  }
+  private target(c: C, p: Point, size: number, hover: boolean) {
+    box(
+      c, p.x - size / 2, p.y - size / 2, size, size,
+      hover ? "#ffdc6166" : "#fef7b52b",
+      hover ? "#ffad0c" : "#cca132",
+      hover ? 4 : 2,
     );
   }
   private tile(c: C, p: Point, slot: Card | null, team: Team, size: number, selected: boolean) {
@@ -530,7 +534,7 @@ export class BattleArt {
   private effect(c: C, e: FX, wide: boolean, labels?: Point[]) {
     const p = e.time / e.life;
     c.save();
-    const pos = e.style === "draw" ? slotAt(Math.round((e.x - 100) / 58), wide) : project(e, wide);
+    const pos = e.handSlot === undefined ? project(e, wide) : slotAt(e.handSlot, wide);
     c.translate(pos.x, pos.y);
     c.globalAlpha = Math.min(1, (1 - p) * 2);
     if (e.style === "rally") {

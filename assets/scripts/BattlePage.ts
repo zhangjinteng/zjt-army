@@ -89,7 +89,7 @@ export function launchBattle(canvas: HTMLCanvasElement, upload: () => void) {
             ? "城池失守"
             : "平分秋色";
     el("detail").textContent = help
-      ? `拖动底部兵牌到我方加号格，也可以依次点选。扛旗小人每次走到兵营，绿色进度涨一格，蓄满出兵。\n同字同级叠放升一级，铲子开垦相邻土地。营地内可以换位。\n入场即计时，初始有 1 个包子，每秒增加 1 个。招兵只补空位，首次消耗 8 个，之后每次加 4，最高 ${maxRecruitCost} 个。\n攻破敌营即胜，时间到比较城防。`
+      ? `拖动底部兵牌到我方加号格，也可以依次点选。扛旗小人每次走到兵营，绿色进度涨一格，蓄满出兵。\n手牌和营地内都能合并同字同级兵牌，最高 6 级。铲子开垦相邻土地，营地内可以换位。\n入场即计时，初始有 1 个包子，每秒增加 1 个。招兵只补空位，首次消耗 8 个，之后每次加 4，最高 ${maxRecruitCost} 个。\n攻破敌营即胜，时间到比较城防。`
       : "战时 " +
         format(Math.floor(b.time)) +
         "　歼敌 " +
@@ -134,14 +134,21 @@ export function launchBattle(canvas: HTMLCanvasElement, upload: () => void) {
       y: (wide ? 285 : 480) + (e.clientY - innerHeight / 2) / z,
     };
   }
-  function drop(i: number) {
+  function drop(key: number) {
     if (!sel) return;
-    if (b.place(sel.key, i)) {
-      toast("");
+    if (key < 0 || sel.key === key) {
       clear();
       return;
     }
-    if (sel.key === i + 5) {
+    if (key < 5) {
+      if (b.mergeHand(sel.key, key)) toast("");
+      else if (sel.key < 5 && b.hand[key]) toast("需要同兵种、同等级且未满级的兵牌");
+      clear();
+      return;
+    }
+    const i = key - 5;
+    if (b.place(sel.key, i)) {
+      toast("");
       clear();
       return;
     }
@@ -160,8 +167,8 @@ export function launchBattle(canvas: HTMLCanvasElement, upload: () => void) {
     if (!ready || !b.active || !e.isPrimary || e.button !== 0 || modal.open) return;
     const p = point(e),
       key = sourceAt(p, wide);
-    if (sel && key >= 5 && sel.key !== key) {
-      drop(key - 5);
+    if (sel && sel.key !== key && (key >= 5 || b.canMergeHand(sel.key, key))) {
+      drop(key);
       return;
     }
     if (key < 0 || !b.source(key)) {
@@ -179,7 +186,7 @@ export function launchBattle(canvas: HTMLCanvasElement, upload: () => void) {
     const p = point(e),
       key = sourceAt(p, wide);
     surface.style.cursor =
-      sel && key >= 5 && b.legal(sel.key, key - 5)
+      sel && (key >= 5 ? b.legal(sel.key, key - 5) : b.canMergeHand(sel.key, key))
         ? "pointer"
         : key >= 0 && b.source(key)
           ? "grab"
@@ -187,18 +194,16 @@ export function launchBattle(canvas: HTMLCanvasElement, upload: () => void) {
     if (!sel || !down || pointer !== e.pointerId) return;
     if (sel.pos || Math.hypot(p.x - down.x, p.y - down.y) > 7) {
       sel.pos = p;
-      sel.hover = tileAt(p, wide);
+      sel.hover = key;
     }
   };
   surface.onpointerup = (e) => {
     if (pointer !== e.pointerId || !sel) return;
-    const i = tileAt(point(e), wide);
+    const key = sourceAt(point(e), wide);
     down = undefined;
     pointer = -1;
-    if (sel.pos) {
-      if (i >= 0) drop(i);
-      else clear();
-    } else if (repeatTap) clear();
+    if (sel.pos) drop(key);
+    else if (repeatTap) clear();
   };
   surface.onpointercancel = clear;
   addEventListener(
@@ -215,7 +220,8 @@ export function launchBattle(canvas: HTMLCanvasElement, upload: () => void) {
       }
       if (/^[1-5]$/.test(e.key)) {
         const key = Number(e.key) - 1;
-        if (b.hand[key]) {
+        if (sel && b.canMergeHand(sel.key, key)) drop(key);
+        else if (b.hand[key]) {
           clear();
           sel = { key, hover: -1 };
         }
