@@ -6,7 +6,11 @@ const site = process.argv.includes("--site");
 const out = site ? "build/site" : lite ? "build/lite" : "build/ink";
 if (site) cpSync("web", out, { recursive: true });
 const target = site ? out : "web";
-const bundle = { bundle: true, minify: true, format: "iife" };
+// A clean checkout has no temp/tsconfig.cocos.json. Match Creator's field initialization in CI.
+const bundle = {
+  bundle: true, minify: true, format: "iife",
+  tsconfigRaw: { compilerOptions: { experimentalDecorators: true, useDefineForClassFields: false } },
+};
 await Promise.all([
   build({ ...bundle, entryPoints: ["tools/lite.ts"], outfile: target + "/battle-lite.js" }),
   build({ ...bundle, entryPoints: ["assets/scripts/lab.ts"], globalName: "InkPreview", outfile: target + "/lab.js" }),

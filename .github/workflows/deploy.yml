@@ -55,7 +55,9 @@ jobs:
             if curl -fsS --max-time 10 "http://army.irun.top/?deploy=$GITHUB_SHA-$attempt" -o "$RUNNER_TEMP/home" &&
                cmp -s build/site/index.html "$RUNNER_TEMP/home" &&
                curl -fsS --max-time 10 "http://army.irun.top/army-releases/$GITHUB_SHA/assets/main/index.js" -o "$RUNNER_TEMP/game" &&
-               cmp -s build/site/assets/main/index.js "$RUNNER_TEMP/game"; then
+               cmp -s build/site/assets/main/index.js "$RUNNER_TEMP/game" &&
+               curl -fsS --max-time 10 "http://army.irun.top/army-releases/$GITHUB_SHA/battle-lite.js" -o "$RUNNER_TEMP/lite" &&
+               cmp -s build/site/battle-lite.js "$RUNNER_TEMP/lite"; then
               echo "Live: http://army.irun.top/ ($GITHUB_SHA)"
               exit 0
             fi
