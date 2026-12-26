@@ -2,13 +2,16 @@ import { build } from "esbuild";
 import { cpSync, readFileSync, writeFileSync } from "node:fs";
 
 const lite = process.argv.includes("--lite");
-const out = lite ? "build/lite" : "build/ink";
+const site = process.argv.includes("--site");
+const out = site ? "build/site" : lite ? "build/lite" : "build/ink";
+if (site) cpSync("web", out, { recursive: true });
+const target = site ? out : "web";
 const bundle = { bundle: true, minify: true, format: "iife" };
 await Promise.all([
-  build({ ...bundle, entryPoints: ["tools/lite.ts"], outfile: "web/battle-lite.js" }),
-  build({ ...bundle, entryPoints: ["assets/scripts/lab.ts"], globalName: "InkPreview", outfile: "web/lab.js" }),
+  build({ ...bundle, entryPoints: ["tools/lite.ts"], outfile: target + "/battle-lite.js" }),
+  build({ ...bundle, entryPoints: ["assets/scripts/lab.ts"], globalName: "InkPreview", outfile: target + "/lab.js" }),
 ]);
-cpSync("web", out, { recursive: true });
+if (!site) cpSync("web", out, { recursive: true });
 
 if (lite) {
   const preview = readFileSync("web/index.html", "utf8");

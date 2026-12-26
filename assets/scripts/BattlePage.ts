@@ -24,7 +24,8 @@ async function loadConfig() {
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), 10000);
   try {
-    const response = await fetch("battle-config.json", { cache: "no-store", signal: controller.signal });
+    // The production page has a versioned asset base; live tuning stays beside the page.
+    const response = await fetch(new URL("battle-config.json", location.href), { cache: "no-store", signal: controller.signal });
     if (!response.ok) throw new Error("HTTP " + response.status);
     return parseBattleConfig(await response.json());
   } catch (error) {

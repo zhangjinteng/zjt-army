@@ -70,6 +70,16 @@ python3 -m http.server 8080 --bind 127.0.0.1 --directory build/ink
 
 访问同一地址。该版本优先使用 Cocos，浏览器不支持 WebGL 时回退到 Canvas。两种构建共用战斗、绘制和输入代码。
 
+## 自动发布
+
+推送到 GitHub 的 `main`（含合并 PR）后，[Actions](https://github.com/zhangjinteng/zjt-army/actions/workflows/deploy.yml) 运行测试，从 TypeScript 构建 Cocos 和 Canvas 两个入口，测试发布包，然后更新仅存放静态产物的 `army-web` 分支。不直接编辑该分支。也可以从 Actions 对 main 手动运行。正式站为 [army.irun.top](http://army.irun.top/)，实际提交见 [version.json](http://army.irun.top/version.json)。工作流最后检查首页和游戏脚本是否与本次构建一致。
+
+宝塔任务「字兵演武 main 自动发布」由 www 用户每 3 分钟执行，开启进程锁。它通过 HTTPS 获取公开产物，确认来源仍为 main 最新提交，再切换页面。资源在 `army-releases/<提交号>/`，保留当前和最近两版。仓库配置随代码更新；线上 `battle-config.json` 如已手动修改则保留。要恢复跟随仓库，使用当前版本目录中的配置替换根目录的配置。回退请对 main 做 revert 后推送，不要强推。下载失败会在下一轮重试，排查时查看该任务的日志。
+
+本地先执行 `npm ci`、`npm test`、`npm run build:site`、`python3 tools/test_deploy.py`。云端使用 `tools/cocos-runtime.zip` 中的 Creator 3.8.7 引擎与场景，不含游戏逻辑。更换引擎、场景、组件注册或构建选项时，在本机执行 `npm run build` 和 `npm run pack:runtime` 后一并提交新的运行包。普通逻辑、UI 和素材更新无需运行编辑器。
+
+任务内固定使用经审核的 [tools/deploy.py](tools/deploy.py)，不从仓库自动更新服务器执行的脚本。更新部署器时，将该文件内容放在宝塔 Shell 脚本的首行 `python3 - <<\PY` 和最后一行 `PY` 之间。切勿把服务器登录凭据放进公开仓库。
+
 ## 源码
 
 - [BattleConfig.ts](assets/scripts/BattleConfig.ts)：配置校验与旧版默认值。

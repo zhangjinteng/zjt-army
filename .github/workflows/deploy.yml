@@ -1,0 +1,65 @@
+name: Deploy army.irun.top
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: army-production-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main' && github.repository == 'zhangjinteng/zjt-army'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm test
+      - run: npm run build:site
+      - run: python3 tools/test_deploy.py
+      - name: Publish tested static files
+        working-directory: build/site
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh auth setup-git
+          git init -q -b army-web
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.name "github-actions[bot]"
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          if [[ -n "$(git ls-remote origin refs/heads/army-web)" ]]; then
+            git fetch --depth=1 origin refs/heads/army-web
+            git update-ref HEAD FETCH_HEAD
+          fi
+          git add -f --all
+          git commit -q --allow-empty -m "Deploy $GITHUB_SHA"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
+          git push origin HEAD:refs/heads/army-web
+      - name: Verify live game
+        run: |
+          set -eu
+          for attempt in {1..40}; do
+            if curl -fsS --max-time 10 "http://army.irun.top/?deploy=$GITHUB_SHA-$attempt" -o "$RUNNER_TEMP/home" &&
+               cmp -s build/site/index.html "$RUNNER_TEMP/home" &&
+               curl -fsS --max-time 10 "http://army.irun.top/army-releases/$GITHUB_SHA/assets/main/index.js" -o "$RUNNER_TEMP/game" &&
+               cmp -s build/site/assets/main/index.js "$RUNNER_TEMP/game"; then
+              echo "Live: http://army.irun.top/ ($GITHUB_SHA)"
+              exit 0
+            fi
+            sleep 12
+          done
+          echo "::error::army.irun.top has not switched to $GITHUB_SHA; check the site scheduler log."
+          exit 1
