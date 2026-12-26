@@ -323,7 +323,7 @@ export class Battle {
   source(key: number, team: Team = 0) {
     return key < this.hand.length ? this.armies[team].hand[key] : this.boards[team][key - this.hand.length];
   }
-  // Only player drags may exchange a reserve card with a camp.
+  // Only player drags may reorder the hand or exchange a reserve card with a camp.
   // Keep legal() restricted to the AI's deployment and merge rules.
   dropAction(from: number, to: number) {
     const handSize = this.hand.length;
@@ -331,8 +331,11 @@ export class Battle {
       return null;
     const card = this.source(from);
     if (!card) return null;
-    if (from < handSize && to < handSize) return this.canMergeHand(from, to) ? "merge" : null;
     const target = this.source(to);
+    if (from < handSize && to < handSize) {
+      if (!target) return "move";
+      return this.canMergeHand(from, to) ? "merge" : "swap";
+    }
     if (card.kind === shovel) return this.legal(from, to - handSize) ? "dig" : null;
     if (target === undefined || target?.kind === shovel) return null;
     if (!target) return to < handSize ? "store" : "deploy";
@@ -342,7 +345,11 @@ export class Battle {
     const handSize = this.hand.length;
     const action = this.dropAction(from, to);
     if (!action) return false;
-    if (from < handSize && to < handSize) return this.mergeHand(from, to);
+    if (from < handSize && to < handSize) {
+      if (action === "merge") return this.mergeHand(from, to);
+      [this.hand[from], this.hand[to]] = [this.hand[to], this.hand[from]];
+      return true;
+    }
     if (to >= handSize && (from >= handSize || action !== "swap")) return this.place(from, to - handSize);
 
     // Returning a camp leaves open land, preserving the patrol route.

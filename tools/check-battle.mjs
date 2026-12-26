@@ -37,6 +37,14 @@ for (const wide of [false, true]) {
     assert.deepEqual(cards.moves.get(hover).from, anchor(key, wide, game.hand.length));
     assert.ok(game.effects.slice(start).every(fx => cards.handled.has(fx)));
   }
+  const [bow, , shield] = game.hand;
+  move(0, 2);
+  assert.equal(cards.moves.get(0).card, shield);
+  assert.equal(cards.moves.get(2).card, bow);
+  move(2, 0); // Reverse a swap before it finishes.
+  assert.equal(cards.moves.get(0).card, bow);
+  assert.equal(cards.moves.get(2).card, shield);
+  cards.advance(1);
   move(0, 1);
   cards.advance(0.11);
   move(3, 2);
@@ -72,6 +80,46 @@ for (const wide of [false, true]) {
   assert.equal(cards.drag, undefined);
   assert.deepEqual(cards.moves.get(2).from, cards.moves.get(2).to);
   assert.equal(game.hand[2], kept);
+  move(2, 0);
+  assert.equal(cards.moves.size, 1);
+  assert.equal(cards.moves.get(0).action, "move");
+  assert.equal(cards.moves.get(0).card, kept);
+  assert.equal(game.hand[2], null);
+}
+
+// Hand sorting preserves each card's production state and never spends or opens land.
+{
+  const game = field();
+  const [bow, otherBow, shield, , shovel] = game.hand;
+  Object.assign(bow, { level: 2, charge: 150, wave: 3 });
+  const before = JSON.stringify(game);
+  for (const [from, to] of [[0, 1], [1, 2], [2, 4], [4, 2], [2, 1], [1, 0]]) {
+    const a = game.hand[from], b = game.hand[to];
+    assert.equal(game.dropAction(from, to), "swap");
+    assert.ok(game.moveCard(from, to));
+    assert.equal(game.hand[to], a);
+    assert.equal(game.hand[from], b);
+  }
+  assert.equal(JSON.stringify(game), before);
+  assert.ok(game.moveCard(2, 3)); // Merge shields, then move the shovel into the vacancy.
+  assert.equal(game.hand[3].level, 2);
+  assert.equal(game.hand[2], null);
+  assert.equal(game.moveCard(2, 1), false);
+  assert.equal(game.dropAction(4, 2), "move");
+  assert.ok(game.moveCard(4, 2));
+  assert.deepEqual(game.hand, [bow, otherBow, shovel, game.hand[3], null]);
+  assert.ok(!game.hand.includes(shield));
+  assert.equal(game.dropAction(2, 7), null);
+  game.time = 7;
+  assert.equal(game.recruit(), "");
+  assert.equal(game.hand[2], shovel);
+  assert.equal(game.hand[4].kind, 2);
+  assert.equal(game.dropAction(2, 8), "dig");
+  assert.ok(game.moveCard(2, 8));
+  assert.equal(game.hand[2], null);
+  game.phase = "loss";
+  assert.equal(game.moveCard(0, 1), false);
+  assert.equal(game.moveCard(0, 2), false);
 }
 // Combining reserve cards frees only the source slot and does not deploy or spend.
 const reserve = new Battle(types);
@@ -231,8 +279,9 @@ for (const handSize of [3, 5, 6]) {
         assert.equal(game.source(to).level, 5);
         assert.equal(game.source(to).charge, 195);
       } else {
-        assert.notEqual(game.dropAction(from, to), "merge");
-        game.moveCard(from, to);
+        assert.equal(game.dropAction(from, to), "swap");
+        assert.ok(game.moveCard(from, to));
+        assert.equal(game.source(to).charge, 195);
         assert.equal(game.source(from).level, 5);
         assert.equal(game.source(to).level, 5);
       }

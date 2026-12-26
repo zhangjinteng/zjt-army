@@ -114,7 +114,7 @@ function startBattle(canvas: HTMLCanvasElement, upload: () => void, art: BattleA
             ? "城池失守"
             : "平分秋色";
     el("detail").textContent = help
-      ? `按住兵牌，在手牌和阵地间拖动，松开完成操作。拖到空手牌可收回，暂停产兵并保留进度。\n同字同级优先合成，最高 ${rules.maxLevel} 级。其他兵牌可在手牌与阵地间交换。铲子只能开垦相邻土地。\n扛旗小人踩到兵营时增加绿色进度，蓄满出兵。收回、换位和合成都免费。\n入场即计时，初始有 ${economy.initial} 个包子，每秒增加 ${economy.income} 个。招兵只补空位，首次消耗 ${economy.cost} 个，之后每次加 ${economy.increment}，最高 ${economy.maxCost} 个。\n攻破敌营即胜，时间到比较城防。`
+      ? `手牌可互换或移到空位，铲子也可换位。同字同级的兵牌优先合成，最高 ${rules.maxLevel} 级。\n兵牌可在手牌和阵地间交换。收回到空手牌时，暂停产兵并保留进度。铲子只能开垦相邻土地。\n扛旗小人踩到兵营时增加绿色进度，蓄满出兵。收回、换位和合成都免费。\n入场即计时，初始有 ${economy.initial} 个包子，每秒增加 ${economy.income} 个。招兵只补空位，首次消耗 ${economy.cost} 个，之后每次加 ${economy.increment}，最高 ${economy.maxCost} 个。\n攻破敌营即胜，时间到比较城防。`
       : "战时 " +
         format(Math.floor(b.time)) +
         "　歼敌 " +
@@ -198,7 +198,6 @@ function startBattle(canvas: HTMLCanvasElement, upload: () => void, art: BattleA
       if (b.source(sel.key)?.kind === shovel || b.source(key)?.kind === shovel)
         toast("铲子只能开垦相邻空地");
       else if (key >= handSize) toast("请先用铲子扩地");
-      else toast("手牌之间只能合成同字同级、未满级的兵牌");
     }
     cancelDrag();
   }

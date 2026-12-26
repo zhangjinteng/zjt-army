@@ -17,7 +17,7 @@ export const pantry = (wide: boolean) => wide ? { x: 235, y: 508 } : { x: 43, y:
 export type Drop = NonNullable<ReturnType<Battle["dropAction"]>>;
 export type Selection = { key: number; pos: Point; hover: number };
 export const dealInterval = 0.07;
-export const travel = { draw: 0.32, merge: 0.10, dig: 0.10, swap: 0.18, deploy: 0.115, store: 0.19, cancel: 0 };
+export const travel = { draw: 0.32, merge: 0.10, dig: 0.10, swap: 0.18, move: 0.15, deploy: 0.115, store: 0.19, cancel: 0 };
 export type Move = {
   action: keyof typeof travel;
   card: Card;

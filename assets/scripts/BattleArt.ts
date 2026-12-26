@@ -558,8 +558,8 @@ export class BattleArt {
 
   private dragged(c: C, b: Battle, sel: Selection, card: Card, wide: boolean) {
     const hand = b.hand.length;
-    const colors = { store: "#27998b", deploy: "#38834a", swap: "#317fc5", dig: "#9b6229", merge: "#ec9b16" };
-    const labels = { store: "收回", swap: "交换", merge: "合成", deploy: "放置", dig: "开垦" };
+    const colors = { store: "#27998b", move: "#27998b", deploy: "#38834a", swap: "#317fc5", dig: "#9b6229", merge: "#ec9b16" };
+    const labels = { store: "收回", move: "移动", swap: "交换", merge: "合成", deploy: "放置", dig: "开垦" };
     const width = handPitch(hand) - 4;
     for (let i = 0; i < b.boards[0].length + hand; i++) {
       const action = b.dropAction(sel.key, i);
