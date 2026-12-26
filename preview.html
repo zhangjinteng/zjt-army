@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <base href="/army-releases/4807927d76cfcaa984b8fae837ecfddf9871ee5a/" />
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <title>字兵演武 · 动作预览台</title>
+    <link rel="icon" href="seal.svg" />
+    <link rel="stylesheet" href="font/brush.css" />
+    <link rel="stylesheet" href="ui.css?v=troopsHD2" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <img src="seal.svg" alt="" />
+        <h1>字兵演武</h1>
+        <span>动作预览台</span>
+        <a href="/battle.html" style="color:#a73722;font-weight:bold;margin-left:14px;white-space:nowrap">进入对战</a>
+        <button id="original" hidden aria-pressed="false">原片对照</button>
+      </header>
+      <div class="work">
+        <section id="player" aria-label="动作播放器">
+          <div id="stage">
+            <div id="GameDiv" cc_exact_fit_screen="false" style="width: 1120px; height: 504px">
+              <div id="Cocos3dGameContainer">
+                <canvas id="GameCanvas" width="1120" height="504" tabindex="-1"></canvas>
+              </div>
+            </div>
+            <div id="loading">演武场载入中…</div>
+            <div class="plate"><b id="current">帅旗 · 原地跑</b><span id="method">高清逐帧</span></div>
+            <div class="view">
+              <button id="army" aria-pressed="false" title="按战场比例预览一队字兵">
+                <i data-i="users"></i>战场比例
+              </button>
+              <button id="full" aria-label="全屏" title="全屏"><i data-i="maximize"></i></button>
+            </div>
+          </div>
+          <div class="controls">
+            <button id="prev" title="上一帧 (←)" aria-label="上一帧"><i data-i="step-back"></i></button>
+            <button id="play" class="running" aria-label="暂停">
+              <i data-i="pause"></i><i data-i="play"></i>
+            </button>
+            <button id="next" title="下一帧 (→)" aria-label="下一帧"><i data-i="step-forward"></i></button>
+            <div class="track">
+              <input type="range" min="0" max="18" step="1" value="0" id="progress" aria-label="逐帧进度" />
+            </div>
+            <output><strong id="frame">01</strong> / <span id="total">19</span> 帧</output>
+            <button id="loop" title="循环播放" aria-label="循环播放" aria-pressed="true">
+              <i data-i="repeat"></i>
+            </button>
+            <select id="speed" aria-label="播放速度">
+              <option value=".25">0.25×</option>
+              <option value=".5">0.5×</option>
+              <option value="1" selected>1.0×</option>
+              <option value="1.5">1.5×</option>
+              <option value="2">2.0×</option>
+            </select>
+          </div>
+        </section>
+        <aside>
+          <h2>选择字兵</h2>
+          <div id="units">
+            <button aria-label="弓兵"><img src="art/ink0.png?v=hd2" alt="弓" />弓兵</button
+            ><button aria-label="盾兵"><img src="art/ink1.png?v=hd2" alt="盾" />盾兵</button
+            ><button aria-label="刀兵"><img src="art/ink2.png?v=hd2" alt="刀" />刀兵</button
+            ><button aria-pressed="true" aria-label="帅旗"><b class="flagGlyph">帅</b>帅旗</button>
+          </div>
+          <h2 id="moveHeading" hidden>动作预览</h2>
+          <h2 id="flagHeading">扛旗跑动</h2>
+          <div id="flags">
+            <button id="stand"><i data-i="footprints"></i>原地跑</button>
+            <button id="travel"><i data-i="repeat"></i>往返跑</button>
+            <button id="redFlag"><b></b>红方</button>
+            <button id="blueFlag"><b></b>蓝方</button>
+            <button id="flip"><i data-i="move-left"></i>反向</button>
+            <button id="source"><i data-i="panels-top-left"></i>原片对照</button>
+            <div id="caption">取自录像 9.60–10.20 秒　·　19 帧</div>
+          </div>
+          <div id="moves" hidden>
+            <button><i data-i="wind"></i>待机</button><button><i data-i="footprints"></i>行走</button
+            ><button aria-pressed="true"><i data-i="swords"></i>攻击</button
+            ><button><i data-i="crosshair"></i>命中</button><button><i data-i="zap"></i>受击</button
+            ><button><i data-i="shield"></i>格挡</button><button><i data-i="skull"></i>阵亡</button
+            ><button><i data-i="flag"></i>出场</button>
+          </div>
+        </aside>
+      </div>
+      <section id="film">
+        <h2>逐帧动画 <span id="dimensions">640 × 864　·　19 帧</span></h2>
+        <div id="strip" aria-label="逐帧缩略图"></div>
+      </section>
+      <footer>
+        <div id="shortcuts">
+          <kbd>空格</kbd> 播放 / 暂停　<kbd>←</kbd> <kbd>→</kbd> 逐帧　<kbd>R</kbd> 原片对照
+        </div>
+        <span><b id="engine">Cocos Creator 3.8.7</b>　·　30 FPS</span>
+      </footer>
+    </main>
+    <script src="lab.js?v=troopsHD2"></script>
+    <script src="src/polyfills.bundle.js"></script>
+    <script src="src/system.bundle.js"></script>
+    <script src="src/import-map.json" type="systemjs-importmap"></script>
+    <script>
+      for (const el of document.querySelectorAll("i"))
+        el.style.setProperty("--icon", "url(icons/" + el.dataset.i + ".svg)");
+      const player = document.querySelector("#player"),
+        stage = document.querySelector("#stage"),
+        game = document.querySelector("#GameDiv");
+      new ResizeObserver(
+        () => (game.style.transform = "scale(" + stage.getBoundingClientRect().width / 1120 + ")"),
+      ).observe(stage);
+      document.querySelector("#full").onclick = async () => {
+        if (document.fullscreenElement) return document.exitFullscreen();
+        if (!player.classList.contains("wide") && player.requestFullscreen)
+          try {
+            await player.requestFullscreen();
+            return;
+          } catch {}
+        player.classList.toggle("wide");
+      };
+      addEventListener("keydown", (e) => {
+        if (e.key === "Escape") player.classList.remove("wide");
+      });
+      if (typeof System === "undefined" || location.search.includes("lite") || !document.createElement("canvas").getContext("webgl"))
+        InkPreview.fallback();
+      else {
+        setTimeout(InkPreview.fallback, 10000);
+        System.import("./index.js").catch((e) => {
+          console.error(e);
+          InkPreview.fallback();
+        });
+      }
+    </script>
+  </body>
+</html>
