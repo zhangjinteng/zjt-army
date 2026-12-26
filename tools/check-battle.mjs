@@ -34,6 +34,7 @@ for (const wide of [false, true]) {
     const src = game.source(key), start = game.effects.length;
     assert.ok(game.moveCard(key, hover));
     cards.drop(game, sel, wide, src, action, start);
+    assert.deepEqual(cards.moves.get(hover).from, anchor(key, wide, game.hand.length));
     assert.ok(game.effects.slice(start).every(fx => cards.handled.has(fx)));
   }
   move(0, 1);
@@ -65,6 +66,12 @@ for (const wide of [false, true]) {
   assert.equal(game.source(8), draw.card);
   cards.advance(1);
   assert.equal(cards.moves.size, 0);
+  const cancelled = { key: 2, hover: -1, pos: { x: 260, y: 360 } };
+  cards.track(cancelled);
+  cards.drop(game, cancelled, wide, kept, "cancel", game.effects.length);
+  assert.equal(cards.drag, undefined);
+  assert.deepEqual(cards.moves.get(2).from, cards.moves.get(2).to);
+  assert.equal(game.hand[2], kept);
 }
 // Combining reserve cards frees only the source slot and does not deploy or spend.
 const reserve = new Battle(types);

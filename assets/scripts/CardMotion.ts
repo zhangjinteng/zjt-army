@@ -17,7 +17,7 @@ export const pantry = (wide: boolean) => wide ? { x: 235, y: 508 } : { x: 43, y:
 export type Drop = NonNullable<ReturnType<Battle["dropAction"]>>;
 export type Selection = { key: number; pos: Point; hover: number };
 export const dealInterval = 0.07;
-export const travel = { draw: 0.32, merge: 0.10, dig: 0.10, swap: 0.18, deploy: 0.115, store: 0.19, cancel: 0.17 };
+export const travel = { draw: 0.32, merge: 0.10, dig: 0.10, swap: 0.18, deploy: 0.115, store: 0.19, cancel: 0 };
 export type Move = {
   action: keyof typeof travel;
   card: Card;
@@ -46,7 +46,7 @@ export class CardMotion {
   dealtAt = -1;
   moves = new Map<number, Move>();
   handled = new WeakSet<FX>();
-  drag?: { key: number; start: number; tilt: number; points: (Point & { at: number })[] };
+  drag?: { key: number; points: (Point & { at: number })[] };
 
   advance(dt: number) {
     this.time += dt;
@@ -55,21 +55,16 @@ export class CardMotion {
       if (this.time - m.start > travel[m.action] + tail) this.moves.delete(key);
     }
     if (this.drag) {
-      this.drag.tilt *= Math.exp(-dt * 13);
       while (this.drag.points.length > 1 && this.time - this.drag.points[0].at > 0.105) this.drag.points.shift();
     }
   }
 
   track(sel: Selection) {
     this.moves.delete(sel.key);
-    if (this.drag?.key !== sel.key) this.drag = { key: sel.key, start: this.time, points: [], tilt: 0 };
+    if (this.drag?.key !== sel.key) this.drag = { key: sel.key, points: [] };
     const { points } = this.drag;
     const last = points[points.length - 1];
-    if (last) {
-      const dx = sel.pos.x - last.x;
-      if (Math.hypot(dx, sel.pos.y - last.y) < 2) return;
-      this.drag.tilt = Math.max(-0.15, Math.min(0.15, this.drag.tilt + dx * 0.005));
-    }
+    if (last && Math.hypot(sel.pos.x - last.x, sel.pos.y - last.y) < 2) return;
     points.push({ ...sel.pos, at: this.time });
     if (points.length > 7) points.shift();
   }
@@ -95,7 +90,7 @@ export class CardMotion {
       this.moves.set(sel.key, { action, card: b.source(sel.key)!, from: to, to: home, start, arc: 5, bend: 14 });
     }
     this.moves.set(key, {
-      action, card, from: sel.pos, to, start,
+      action, card, from: home, to, start,
       arc: action === "store" ? 24 : action === "dig" ? 12 : 5, bend: action === "swap" ? 12 : 0,
     });
     this.drag = undefined;

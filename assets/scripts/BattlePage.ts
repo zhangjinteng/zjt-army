@@ -70,7 +70,7 @@ function startBattle(canvas: HTMLCanvasElement, upload: () => void, art: BattleA
     wide = false,
     z = 1;
   let sel: Selection | undefined,
-    down: { key: number; start: Point; pointer: number; touch: boolean } | undefined;
+    down: { key: number; start: Point; pointer: number } | undefined;
   function clear() {
     art.cards.drag = undefined;
     surface.style.cursor = "default";
@@ -207,7 +207,7 @@ function startBattle(canvas: HTMLCanvasElement, upload: () => void, art: BattleA
     const start = point(e),
       key = sourceAt(start, wide, rules);
     if (key < 0 || !b.source(key)) return;
-    down = { key, start, pointer: e.pointerId, touch: e.pointerType === "touch" };
+    down = { key, start, pointer: e.pointerId };
     surface.setPointerCapture(e.pointerId);
   };
   function updateDrag(p: Point) {
@@ -216,19 +216,7 @@ function startBattle(canvas: HTMLCanvasElement, upload: () => void, art: BattleA
     if (!sel && Math.hypot(p.x - down.start.x, p.y - down.start.y) <= 7) return;
     notice.hidden = true;
     if (!sel) sound.lift();
-    // Hit testing always stays under the finger. Only the floating artwork lifts and snaps.
-    const hover = sourceAt(p, wide, rules);
-    const pos = { ...p };
-    if (b.dropAction(down.key, hover)) {
-      const center = hover < handSize ? slotAt(hover, wide, handSize) : campAt(0, hover - handSize, wide);
-      const weight = 0.75 * Math.max(0, 1 - Math.hypot(center.x - p.x, center.y - p.y) / 31);
-      pos.x += (center.x - p.x) * weight;
-      pos.y += (center.y - p.y) * weight;
-    }
-    pos.y -= down.touch ? Math.max(60, 46 / z) : 46;
-    if (!wide && hover >= 0 && hover < handSize) pos.y = Math.min(pos.y, 721);
-    pos.y = Math.max(65, pos.y);
-    sel = { key: down.key, pos, hover };
+    sel = { key: down.key, pos: p, hover: sourceAt(p, wide, rules) };
     art.cards.track(sel);
   }
   surface.onpointermove = (e) => {

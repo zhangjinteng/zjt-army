@@ -462,7 +462,7 @@ export class BattleArt {
     const age = m ? this.cards.time - m.start : 0;
     const elapsed = m ? age - travel[m.action] : 0;
     if (m && elapsed < 0 && m.action !== "dig" && m.action !== "merge") {
-      this.tile(c, pos, null, team, size, false, full);
+      this.tile(c, pos, null, team, size, full);
       return;
     }
     const kick = pulse === undefined ? 0 : Math.sin(pulse * tau) * (1 - pulse);
@@ -485,7 +485,7 @@ export class BattleArt {
         ? (pulse < 0.3 ? full + before * (1 - easeOut(pulse / 0.3)) : slot.charge)
         : before + gain * t;
     }
-    this.tile(c, { x: 0, y: 0 }, slot, team, size, false, full, visibleCharge, pop / border);
+    this.tile(c, { x: 0, y: 0 }, slot, team, size, full, visibleCharge, pop / border);
     if (slot && size === pitch && (visibleCharge || pulse !== undefined)) {
       const length = size - 8;
       box(c, -length / 2, 15, length, 4.5, "#4a4237", "", 0, 2);
@@ -499,8 +499,6 @@ export class BattleArt {
     }
     if (selected) {
       c.globalAlpha = 1;
-      const r = size / 2 - 1;
-      box(c, -r, -r, 2 * r, 2 * r, "#fffaf1ac");
       corners(c, {x: 0, y: 0}, size - 2, gold, 3);
     }
     c.restore();
@@ -511,6 +509,7 @@ export class BattleArt {
       const age = this.cards.time - m.start;
       if (age < 0) continue;
       const action = m.action;
+      if (action === "cancel") continue; // Only the original slot bounces.
       const t = clamp(age / travel[action]);
       const p = position(m, t);
       if (t < 1) {
@@ -538,7 +537,7 @@ export class BattleArt {
           c.translate(6, -6 - settle * 60);
           spade(c);
         }
-      } else if (action !== "cancel") {
+      } else {
         const v = settle / 0.21;
         burst(c, v, 7, 33, action === "draw" ? "#bb761e" : ink, 0.8);
         c.globalAlpha = (1 - v) * 0.76;
@@ -561,9 +560,6 @@ export class BattleArt {
     const hand = b.hand.length;
     const colors = { store: "#27998b", deploy: "#38834a", swap: "#317fc5", dig: "#9b6229", merge: "#ec9b16" };
     const labels = { store: "收回", swap: "交换", merge: "合成", deploy: "放置", dig: "开垦" };
-    const drag = this.cards.drag!;
-    const lift = clamp((this.cards.time - drag.start) / 0.13);
-    const scale = 1 + 0.14 * easeOut(lift) + 0.09 * Math.sin(lift * Math.PI);
     const width = handPitch(hand) - 4;
     for (let i = 0; i < b.boards[0].length + hand; i++) {
       const action = b.dropAction(sel.key, i);
@@ -574,33 +570,23 @@ export class BattleArt {
       c.globalAlpha = hover ? 0.97 : action === "merge" ? 0.82 : 0.5;
       if (hover) {
         box(c, p.x - size / 2, p.y - size / 2, size, size, colors[action] + "36", "#fffae9", 2);
-        if (wide || i >= hand) path(c, "", colors[action] + "ab", 1.8, p.x, p.y, sel.pos.x, sel.pos.y);
       }
       corners(c, p, size, colors[action], hover ? 4 : 2);
       c.restore();
     }
-    const points = drag.points;
+    const points = this.cards.drag!.points;
     for (let i = 1; i < points.length; i++) {
       const a = points[i - 1], d = points[i];
       const t = i / points.length;
       path(c, "", "#60402730", 1 + 5 * t, a.x, a.y, d.x, d.y);
       if (i % 2) ellipse(c, a.x - 4, a.y + 4, 1 + t, 1, "#6b453c60");
     }
-    const p = sel.pos;
-    c.save();
-    c.translate(p.x, p.y);
-    c.rotate(drag.tilt + 0.045 * Math.sin(Math.PI * lift));
-    c.scale(scale, scale);
-    c.shadowColor = "#43220966";
-    c.shadowBlur = 7;
-    c.shadowOffsetY = 5;
-    this.tile(c, { x: 0, y: 0 }, card, 0, width - 2, true, b.config.rules.fullCharge);
-    c.restore();
     const action = b.dropAction(sel.key, sel.hover);
     if (action) {
+      const p = anchor(sel.hover, wide, hand);
       const r = action === "merge" ? 43 : 25;
       const x = Math.max(r, Math.min((wide ? 900 : 432) - r, p.x));
-      const y = Math.max(13, p.y - width * scale / 2 - 16);
+      const y = !wide && sel.hover < hand ? 732 : p.y - (sel.hover < hand ? width : pitch) / 2 - 17;
       box(c, x - r, y - 12, 2 * r, 24, "#382a25", colors[action], 2, 5);
       const name = action === "merge" ? "合成 · " + (card.level + 1) + "级" : labels[action];
       text(c, name, x, y, 14, "#fff9df");
@@ -651,7 +637,7 @@ export class BattleArt {
     c.drawImage(this.sheet, frame * 128, 1536 + row * 168, 128, 168, x, -96, 80, 108);
     c.restore();
   }
-  private tile(c: C, p: Point, slot: Card | null, team: Team, size: number, selected: boolean,
+  private tile(c: C, p: Point, slot: Card | null, team: Team, size: number,
     fullCharge: number, visibleCharge = slot?.charge ?? 0, glyphScale = 1) {
     const r = size / 2;
     c.save();
@@ -687,7 +673,6 @@ export class BattleArt {
       path(c, "", "#a09fa3", 5, -10, 0, 10, 0);
       path(c, "", "#a09fa3", 5, 0, -10, 0, 10);
     }
-    if (selected) box(c, -r + 1, -r + 1, size - 2, size - 2, "#ffdb3933", gold, 4);
     c.restore();
   }
   private pose(c: C, k: number, team: number, f: number, x: number, y: number, scale: number) {
