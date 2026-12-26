@@ -11,16 +11,17 @@ export class BattleReport {
       if (age === 0 && squad[0].team === 0) this.deployed[squad[0].kind] += squad.length;
   }
 
-  show(b: Battle) {
-    const dialog = document.querySelector("dialog")!;
+  show(b: Battle, retired = false) {
+    const dialog = el("battle-dialog");
     dialog.dataset.result = b.phase;
     const [own, enemy] = b.hp;
     const reason = !own && !enemy ? "两城同破" : !own ? "我方城防耗尽" : !enemy ? "攻破敌城"
       : own === enemy ? "双方城防相同" : own > enemy ? "我方城防领先" : "敌方城防领先";
-    if (b.phase === "loss" && own > 0) el("battle-title").textContent = "惜败一局";
+    if (retired) el("battle-title").textContent = "鸣金收兵";
+    else if (b.phase === "loss" && own > 0) el("battle-title").textContent = "惜败一局";
     const seconds = Math.floor(b.time);
     const clock = [Math.floor(seconds / 60), seconds % 60].map(n => (n < 10 ? "0" : "") + n).join(":");
-    el("outcome").textContent = reason + "　·　用时 " + clock;
+    el("outcome").textContent = (retired ? "主动撤退" : reason) + "　·　用时 " + clock;
     const max = b.config.rules.health;
     document.querySelectorAll<HTMLElement>("#report .defenses b").forEach((node, i) => {
       node.textContent = String(b.hp[i]);
@@ -49,7 +50,7 @@ export class BattleReport {
 
   // Closing a help or pause dialog must never reset this match's tally.
   clear() {
-    delete document.querySelector("dialog")!.dataset.result;
+    delete el("battle-dialog").dataset.result;
     el("report").hidden = true;
   }
 }

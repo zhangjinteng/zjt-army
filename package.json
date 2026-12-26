@@ -8,7 +8,7 @@
     "build:lite": "node tools/web.mjs --lite",
     "build:site": "node tools/site.mjs",
     "pack:runtime": "node tools/site.mjs --runtime",
-    "test": "node tools/check-battle.mjs && node tools/check.mjs"
+    "test": "node tools/check-profile.mjs && node tools/check-battle.mjs && node tools/check.mjs"
   },
   "keywords": [],
   "author": "",

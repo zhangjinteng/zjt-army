@@ -1,8 +1,9 @@
 import { BattleReport } from "./BattleReport";
-import { BattleSound } from "./BattleSound";
 import { Battle, BattleConfig, parseBattleConfig, Point, shovel, pitch, step, handPitch } from "./Battle";
 import { BattleArt, layout } from "./BattleArt";
 import { CardMotion, Selection, campAt, slotAt } from "./CardMotion";
+
+declare const ArmyLobby: typeof import("../../tools/lobby");
 
 function el(id: string) {
   return document.getElementById(id)!;
@@ -43,11 +44,10 @@ export function launchBattle(canvas: HTMLCanvasElement, upload: () => void) {
   Promise.all([loadConfig(), art.load()])
     .then(([types]) => {
       page = startBattle(canvas, upload, art, types);
-      el("loading").hidden = true;
     })
     .catch((e) => {
       console.error(e);
-      el("loading").textContent = e.message?.startsWith("battle-config.json") ? e.message : "战场载入失败，请重试";
+      ArmyLobby.unavailable(e.message?.startsWith("battle-config.json") ? e.message : undefined);
     });
   return { tick: (dt: number) => page?.tick(dt) };
 }
@@ -56,11 +56,12 @@ function startBattle(canvas: HTMLCanvasElement, upload: () => void, art: BattleA
   const { rules, economy } = types;
   const { duration, handSize } = rules;
   const c = canvas.getContext("2d")!;
-  const modal = document.querySelector("dialog")!,
+  const modal = document.getElementById("battle-dialog") as HTMLDialogElement,
     timer = document.querySelector("time")!,
     notice = document.querySelector("output")!;
   const surface = el("GameDiv");
-  const sound = new BattleSound(el("sound"));
+  const sound = ArmyLobby.sound;
+  let running = false, retired = false, confirming = false;
   let report = new BattleReport();
   let ending = 0;
   let b = new Battle(types),
@@ -124,14 +125,43 @@ function startBattle(canvas: HTMLCanvasElement, upload: () => void, art: BattleA
         b.hp[0] +
         "　敌方城防 " +
         b.hp[1];
-    el("reset").hidden = help;
+    confirming = false;
+    el("leave").textContent = "撤退";
+    el("leave").hidden = result || help;
+    el("reset").hidden = el("home").hidden = el("balance").hidden = !result;
     el("resume").hidden = !b.active;
     el("resume").textContent = help ? "知道了" : "继续";
-    if (result) report.show(b);
+    if (result) {
+      running = false;
+      report.show(b, retired);
+    }
     else report.clear();
     modal.showModal();
   }
-  el("reset").onclick = () => {
+  function settle() {
+    if (b.phase === "fight") return;
+    ArmyLobby.finish({
+      seconds: Math.floor(b.time), kills: b.kills, own: b.hp[0], rival: b.hp[1], result: b.phase, retired,
+    });
+  }
+  el("leave").onclick = () => {
+    if (!confirming) {
+      confirming = true;
+      el("battle-title").textContent = "撤出战场？";
+      el("detail").textContent = "撤退计为战败，已消耗的体力不返还。";
+      el("leave").textContent = "确认撤退";
+      el("resume").textContent = "继续对战";
+      return;
+    }
+    retired = true;
+    b.phase = "loss";
+    settle();
+    modal.close();
+    show(false, true);
+  };
+  ArmyLobby.connect(() => {
+    running = true;
+    retired = false;
     b = new Battle(types);
     report.clear();
     report = new BattleReport();
@@ -145,8 +175,7 @@ function startBattle(canvas: HTMLCanvasElement, upload: () => void, art: BattleA
     speed = 1;
     el("speed").textContent = "1×";
     timer.textContent = format(duration);
-    modal.close();
-  };
+  });
   el("resume").onclick = () => modal.close();
   modal.oncancel = (e) => {
     if (!b.active) e.preventDefault();
@@ -203,7 +232,7 @@ function startBattle(canvas: HTMLCanvasElement, upload: () => void, art: BattleA
     cancelDrag();
   }
   surface.onpointerdown = (e) => {
-    if (!b.active || !e.isPrimary || e.button !== 0 || modal.open || down) return;
+    if (!running || !b.active || !e.isPrimary || e.button !== 0 || modal.open || down) return;
     const start = point(e),
       key = sourceAt(start, wide, rules);
     if (key < 0 || !b.source(key)) return;
@@ -237,7 +266,7 @@ function startBattle(canvas: HTMLCanvasElement, upload: () => void, art: BattleA
   addEventListener(
     "keydown",
     (e) => {
-      if (e.repeat || modal.open || !b.active) return;
+      if (!running || e.repeat || modal.open || !b.active) return;
       if (e.key === "Escape") {
         if (down) clear();
         else show();
@@ -250,12 +279,12 @@ function startBattle(canvas: HTMLCanvasElement, upload: () => void, art: BattleA
     true,
   );
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden && b.phase === "fight") show();
+    if (running && document.hidden && b.phase === "fight") show();
   });
 
   return {
     tick(dt: number) {
-      if (modal.open) return;
+      if (!running || modal.open) return;
       const d = Math.min(0.2, dt);
       art.cards.advance(d);
       if (!b.active) {
@@ -281,6 +310,7 @@ function startBattle(canvas: HTMLCanvasElement, upload: () => void, art: BattleA
       last = clock;
       if (!b.active) {
         clear();
+        settle();
         sound.finish(b);
       }
       art.draw(c, b, wide, sel);

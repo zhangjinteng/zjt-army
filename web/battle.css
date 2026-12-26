@@ -219,15 +219,6 @@ section button {
 [hidden] {
   display: none !important;
 }
-#loading {
-  position: fixed;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  background: #e7ded4;
-  font-size: 28px;
-  z-index: 4;
-}
 
 /* End-of-battle scroll. Pause and help keep the compact dialog. */
 dialog[data-result] {

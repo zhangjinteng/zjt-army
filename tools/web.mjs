@@ -12,6 +12,7 @@ const bundle = {
   tsconfigRaw: { compilerOptions: { experimentalDecorators: true, useDefineForClassFields: false } },
 };
 await Promise.all([
+  build({ ...bundle, entryPoints: ["tools/lobby.ts"], globalName: "ArmyLobby", outfile: target + "/lobby.js" }),
   build({ ...bundle, entryPoints: ["tools/lite.ts"], outfile: target + "/battle-lite.js" }),
   build({ ...bundle, entryPoints: ["assets/scripts/lab.ts"], globalName: "InkPreview", outfile: target + "/lab.js" }),
 ]);
