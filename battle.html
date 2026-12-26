@@ -1,13 +1,14 @@
 <!doctype html>
 <html lang="zh-CN">
   <head>
-    <base href="/army-releases/8bdee5787380aeafa06bd0ae02c5e04a51037649/" />
+    <base href="/army-releases/44e8721b311265536aee6e755447f3b46004b7f0/" />
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <title>字兵演武 · 单机对战</title>
     <link rel="icon" href="seal.svg" />
     <link rel="stylesheet" href="font/brush.css" />
     <link rel="stylesheet" href="battle.css" />
+    <link rel="stylesheet" href="lobby.css" />
   </head>
   <body>
     <div id="GameDiv" cc_exact_fit_screen="true">
@@ -15,7 +16,7 @@
         <canvas id="GameCanvas" tabindex="-1" aria-label="字兵演武战场"></canvas>
       </div>
     </div>
-    <main id="cards">
+    <main id="cards" hidden>
       <time>15:00</time>
       <button id="pause" title="暂停和设置"><span>⚙</span>设置</button>
       <button id="sound" title="关闭音效" aria-label="关闭音效" aria-pressed="false" data-muted="false">
@@ -30,10 +31,11 @@
       <button id="recruit" aria-label="招兵" title="消耗包子，补满空位"></button>
       <output hidden></output>
     </main>
-    <dialog aria-labelledby="battle-title">
+    <dialog id="battle-dialog" aria-labelledby="battle-title">
       <h2 id="battle-title"></h2>
       <div id="detail"></div>
       <div id="report" hidden>
+        <div id="rivals"></div>
         <div id="outcome"></div>
         <div class="tally">
           <div class="defenses">
@@ -51,10 +53,74 @@
           <tbody></tbody>
         </table>
       </div>
-      <section><button id="reset">重新开始</button><button id="resume">继续</button></section>
+      <section>
+        <button id="leave">撤退</button><button id="resume">继续</button>
+        <button id="home">返回首页</button><button id="reset">再来一局</button>
+      </section>
+      <div id="balance" hidden></div>
       <a href="/preview.html?hd" target="_blank" rel="noopener">高清动作预览与原片对照 ↗</a>
     </dialog>
-    <div id="loading">点兵中…</div>
+    <div id="lobby">
+      <header>
+        <button id="profile" title="更换头像" aria-label="更换头像">
+          <span class="portrait" id="my-avatar"></span>
+          <span><b id="my-name"></b><i class="icon pencil"></i><small id="summary"></small></span>
+        </button>
+        <button id="energy" title="体力详情">
+          <i class="icon bolt"></i><b id="points">30</b><span>/ 30</span><small id="next-point"></small>
+        </button>
+        <button id="audio" class="round" title="关闭音效" aria-label="关闭音效"><i class="icon"></i></button>
+      </header>
+      <div id="lobby-menu">
+        <h1><img src="art/title.png" alt="字兵演武" fetchpriority="high"><span class="seal">单机</span></h1>
+        <button id="start" aria-label="开始游戏">
+          <span id="start-text">开始游戏</span><span class="fee"><i class="icon bolt"></i>5</span>
+        </button>
+        <nav>
+          <button id="history"><i class="icon scroll"></i>对局记录</button>
+          <button id="guide"><i class="icon book"></i>演武兵法</button>
+        </nav>
+        <div id="lobby-note" role="status"></div>
+      </div>
+      <div id="pairing" hidden>
+        <h2 id="match-label" aria-live="polite">正在匹配</h2>
+        <div class="duel">
+          <div><span class="portrait" id="hero"></span><b id="hero-name"></b><small>我方</small></div>
+          <img src="icons/swords.svg" alt="对战">
+          <div><span class="portrait" id="enemy"></span><b id="enemy-name"></b><small>电脑对手</small></div>
+        </div>
+        <div class="trail"></div>
+        <button id="cancel-match" class="paper-btn">取消匹配</button>
+      </div>
+    </div>
+    <dialog id="menu-dialog" aria-labelledby="menu-title">
+      <button class="round" id="close-menu" aria-label="关闭" title="关闭"><i class="icon close"></i></button>
+      <h2 id="menu-title"></h2>
+      <div id="choose" hidden>
+        <div id="portraits"></div>
+        <label>名号<input id="nickname" maxlength="8" autocomplete="off" placeholder="无名将军"></label>
+        <button class="ink-btn" id="save-profile">确定</button>
+      </div>
+      <div id="journal" hidden>
+        <div id="score"></div>
+        <div id="matches"></div>
+      </div>
+      <div id="manual" hidden>
+        <h3>布阵</h3>
+        手牌拖至营地即可布阵。弓克刀、刀克盾、盾克弓。帅旗巡营积累进度，蓄满后自动出兵。
+        <h3>招兵与合成</h3>
+        消耗包子补齐手牌。同字同级的兵牌可合成升级，其余手牌可交换位置。铲子能开垦相邻土地。
+        <h3>胜负</h3>
+        攻破敌城即胜，时间耗尽时比较双方城防。主动撤退计为战败。
+      </div>
+      <div id="stamina" hidden>
+        <strong id="stock"></strong>
+        <div id="recovery"></div>
+        每局消耗 5 点，体力上限 30 点。<br>每 5 分钟恢复 1 点，离线也会恢复。
+      </div>
+      <button id="back-menu" class="paper-btn" hidden>知道了</button>
+    </dialog>
+    <script src="lobby.js"></script>
     <script src="src/polyfills.bundle.js"></script>
     <script src="src/system.bundle.js"></script>
     <script src="src/import-map.json" type="systemjs-importmap"></script>
@@ -63,9 +129,10 @@
         if (window.battleActive) return;
         const script = document.createElement("script");
         script.src = "battle-lite.js";
+        script.onerror = () => ArmyLobby.unavailable();
         document.body.append(script);
       };
-      if (!document.createElement("canvas").getContext("webgl")) fallback();
+      if (!window.System || !document.createElement("canvas").getContext("webgl")) fallback();
       else System.import("./index.js").catch(fallback);
     </script>
   </body>
