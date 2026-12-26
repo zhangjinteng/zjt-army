@@ -1,10 +1,11 @@
 import { BattleSound } from "../assets/scripts/BattleSound";
-import { decode, energy, fee, generals, maximum, record, spend, storageKey, type Match } from "./profile";
+import { cropAvatar, decode, energy, fee, generals, maximum, nameLimit, record, spend, storageKey, userName, type Match } from "./profile";
 
 const el = (id: string) => document.getElementById(id)!;
 const button = (id: string) => el(id) as HTMLButtonElement;
 const menu = el("menu-dialog") as HTMLDialogElement;
 const nameInput = el("nickname") as HTMLInputElement;
+const photoInput = el("photo-file") as HTMLInputElement;
 const pad = (n: number) => String(n).padStart(2, "0");
 const clock = (seconds: number) => pad(Math.floor(seconds / 60)) + ":" + pad(seconds % 60);
 const countdown = (ms: number) => clock(Math.ceil(ms / 1000));
@@ -33,13 +34,15 @@ function syncAudio() {
 }
 el("audio").onclick = () => { el("sound").click(); syncAudio(); };
 
-function portrait(node: HTMLElement, index: number) {
-  node.style.backgroundPosition = (index % 3) * 50 + "% " + (index < 3 ? 0 : 100) + "%";
+function portrait(node: HTMLElement, index: number, photo?: string) {
+  node.style.backgroundImage = photo ? 'url("' + photo + '")' : "";
+  node.style.backgroundSize = photo ? "cover" : "";
+  node.style.backgroundPosition = photo ? "center" : (index % 3) * 50 + "% " + (index < 3 ? 0 : 100) + "%";
 }
-function face(index: number) {
+function face(index: number, photo?: string) {
   const node = document.createElement("span");
   node.className = "portrait";
-  portrait(node, index);
+  portrait(node, index, photo);
   return node;
 }
 function text(tag: string, value: string) {
@@ -53,6 +56,7 @@ function refreshEnergy() {
   el("next-point").textContent = next ? "+1  " + countdown(next) : "";
   el("energy").setAttribute("aria-label", "体力 " + points + " / " + maximum);
   el("stock").textContent = points + " / " + maximum;
+  el("stat-energy").textContent = points + "/" + maximum;
   el("recovery").textContent = next ? countdown(next) + " 后恢复 1 点，" + countdown(remaining) + " 后回满" : "体力已满";
   button("start").disabled = !failure && points < fee;
   button("reset").disabled = points < fee;
@@ -62,10 +66,13 @@ function refreshEnergy() {
   if (el("lobby-note").textContent !== message) el("lobby-note").textContent = message;
 }
 function refreshProfile() {
-  const { avatar, name, games, wins } = player();
-  portrait(el("my-avatar"), avatar);
+  const { avatar, photo, name, games, wins } = player();
+  portrait(el("my-avatar"), avatar, photo);
   el("my-name").textContent = name;
   el("summary").textContent = games + " 战　" + wins + " 胜";
+  el("stat-games").textContent = String(games);
+  el("stat-wins").textContent = String(wins);
+  el("stat-rate").textContent = games ? Math.round(wins * 1000 / games) / 10 + "%" : "-";
   syncAudio();
   refreshEnergy();
 }
@@ -81,20 +88,34 @@ addEventListener("storage", e => {
 });
 
 function panel(id: string, title: string) {
+  menu.dataset.panel = id;
   for (const key of ["choose", "journal", "manual", "stamina"]) el(key).hidden = key !== id;
   el("menu-title").textContent = title;
   el("back-menu").hidden = id !== "manual" && id !== "stamina";
   menu.showModal();
   menu.scrollTop = 0;
 }
-el("close-menu").onclick = el("back-menu").onclick = () => menu.close();
+el("close-menu").onclick = el("back-menu").onclick = el("cancel-profile").onclick = () => menu.close();
 el("guide").onclick = () => panel("manual", "演武兵法");
 el("energy").onclick = () => { refreshEnergy(); panel("stamina", "体力"); };
 
-let choice = profile.avatar;
-function select(index: number) {
-  choice = index;
-  Array.from(el("portraits").children).forEach((item, i) => item.setAttribute("aria-pressed", String(i === choice)));
+let choice = { avatar: profile.avatar, photo: profile.photo };
+function validateName() {
+  const length = Array.from(nameInput.value.trim()).length;
+  const error = !length ? "用户名不能为空" : length > nameLimit ? "用户名最多 " + nameLimit + " 个字" : "";
+  el("name-count").textContent = length + " / " + nameLimit;
+  el("name-error").textContent = error;
+  nameInput.setAttribute("aria-invalid", String(!!error));
+  button("save-profile").disabled = !!error || button("local-photo").disabled;
+}
+function select(index: number, photo?: string) {
+  choice = { avatar: index, photo };
+  portrait(el("avatar-preview"), index, photo);
+  el("avatar-preview").setAttribute("aria-label", photo ? "自定义头像" : generals[index]);
+  Array.from(el("portraits").children).forEach((item, i) => item.setAttribute("aria-pressed", String(!photo && i === index)));
+  el("photo-status").textContent = "";
+  button("local-photo").disabled = false;
+  validateName();
 }
 generals.forEach((name, i) => {
   const option = document.createElement("button");
@@ -104,13 +125,46 @@ generals.forEach((name, i) => {
   el("portraits").append(option);
 });
 el("profile").onclick = () => {
-  select(profile.avatar);
+  refreshProfile();
   nameInput.value = profile.name;
-  panel("choose", "选择头像");
+  select(profile.avatar, profile.photo);
+  panel("choose", "个人详情");
 };
+el("local-photo").onclick = () => photoInput.click();
+photoInput.onchange = async () => {
+  const file = photoInput.files?.[0];
+  if (!file) return;
+  photoInput.value = "";
+  if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 10 * 1024 * 1024) {
+    el("photo-status").textContent = "请选择 10 MB 以内的 JPG、PNG 或 WebP 图片";
+    return;
+  }
+  const previous = choice;
+  const url = URL.createObjectURL(file);
+  button("local-photo").disabled = button("save-profile").disabled = true;
+  el("photo-status").textContent = "正在处理图片…";
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    // Discard a late result if another portrait was selected or the editor reopened.
+    if (previous !== choice) return;
+    select(previous.avatar, cropAvatar(image, document.createElement("canvas")));
+  } catch {
+    if (previous === choice) {
+      button("local-photo").disabled = false;
+      validateName();
+      el("photo-status").textContent = "图片无法读取，请换一张";
+    }
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+};
+nameInput.oninput = validateName;
 el("save-profile").onclick = () => {
-  player().avatar = choice;
-  profile.name = nameInput.value.trim() || "无名将军";
+  const name = userName(nameInput.value);
+  if (!name) return;
+  Object.assign(player(), choice, { name });
   save();
   refreshProfile();
   menu.close();
@@ -142,6 +196,7 @@ el("history").onclick = () => { historyList(); panel("journal", "对局记录");
 let begin: (() => void) | undefined;
 let mode: "home" | "search" | "ready" | "playing" | "result" = "home";
 let enemy = 0, avatar = 0, name = "", ticket = 0;
+let photo: string | undefined;
 export function connect(start: () => void) {
   begin = start;
   if (failure) {
@@ -189,13 +244,14 @@ function search() {
   if (button("start").disabled) return;
   mode = "search";
   avatar = profile.avatar;
+  photo = profile.photo;
   name = profile.name;
   enemy = (avatar + 1 + Math.floor(Math.random() * (generals.length - 1))) % generals.length;
   el("profile").hidden = el("lobby-menu").hidden = true;
   el("pairing").hidden = false;
   el("pairing").classList.remove("found");
   el("match-label").textContent = "正在匹配";
-  portrait(el("hero"), avatar);
+  portrait(el("hero"), avatar, photo);
   el("hero-name").textContent = name;
   el("enemy-name").textContent = "寻将中";
   ticket = window.setTimeout(() => {
@@ -228,7 +284,7 @@ export function finish(stats: Omit<Match, "at" | "avatar" | "enemy">) {
   mode = "result";
   record(player(), { ...stats, at: Date.now(), enemy, avatar });
   save();
-  el("rivals").replaceChildren(face(avatar), text("b", name), text("span", "对"), text("b", generals[enemy] + " · 电脑"), face(enemy));
+  el("rivals").replaceChildren(face(avatar, photo), text("b", name), text("span", "对"), text("b", generals[enemy] + " · 电脑"), face(enemy));
   refreshEnergy();
 }
 el("home").onclick = el("reset").onclick = e => {

@@ -61,7 +61,7 @@
     </dialog>
     <div id="lobby">
       <header>
-        <button id="profile" title="更换头像" aria-label="更换头像">
+        <button id="profile" title="个人详情" aria-label="个人详情" aria-haspopup="dialog">
           <span class="portrait" id="my-avatar"></span>
           <span><b id="my-name"></b><i class="icon pencil"></i><small id="summary"></small></span>
         </button>
@@ -96,9 +96,35 @@
       <button class="round" id="close-menu" aria-label="关闭" title="关闭"><i class="icon close"></i></button>
       <h2 id="menu-title"></h2>
       <div id="choose" hidden>
-        <div id="portraits"></div>
-        <label>名号<input id="nickname" maxlength="8" autocomplete="off" placeholder="无名将军"></label>
-        <button class="ink-btn" id="save-profile">确定</button>
+        <div class="identity">
+          <span class="portrait" id="avatar-preview" role="img"></span>
+          <div>
+            <label for="nickname">用户名</label><small id="name-count"></small>
+            <div class="name-line">
+              <input id="nickname" placeholder="请输入用户名" autocomplete="off" enterkeyhint="done"
+                aria-describedby="name-count name-error" maxlength="32" required>
+              <i class="icon pencil"></i>
+            </div>
+            <small id="name-error" role="alert"></small>
+          </div>
+        </div>
+        <dl class="profile-stats">
+          <div><dt>总场次</dt><dd id="stat-games"></dd></div>
+          <div><dt>胜场</dt><dd id="stat-wins"></dd></div>
+          <div><dt>胜率</dt><dd id="stat-rate"></dd></div>
+          <div><dt>体力</dt><dd id="stat-energy"></dd></div>
+        </dl>
+        <div class="avatar-head">
+          <b>更换头像</b>
+          <button id="local-photo" title="从本机选择图片"><i class="icon image-plus"></i>本地图片</button>
+          <input id="photo-file" type="file" accept="image/jpeg,image/png,image/webp" hidden>
+        </div>
+        <div id="portraits" role="group" aria-label="预设头像"></div>
+        <div id="photo-status" role="status"></div>
+        <div class="profile-buttons">
+          <button class="paper-btn" id="cancel-profile">取消</button>
+          <button class="ink-btn" id="save-profile">保存修改</button>
+        </div>
       </div>
       <div id="journal" hidden>
         <div id="score"></div>
